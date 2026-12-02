@@ -1,21 +1,5 @@
-/*
- * This file is part of edigen.
- *
- * Copyright (C) 2011-2023 Matúš Sulír, Peter Jakubčo
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+/* SPDX-FileCopyrightText: 2011-2026 Matúš Sulír, Peter Jakubčo
+   SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.edigen.nodes;
 
 import net.emustudio.edigen.SemanticException;
@@ -31,6 +15,12 @@ import java.util.regex.Pattern;
  * particular rule matches against the part of the decoded instruction.
  */
 public class Variant extends TreeNode {
+
+    /**
+     * Constructs a new variant node.
+     */
+    public Variant() {
+    }
 
     private enum ReturnType {
         NOTHING,
@@ -51,10 +41,7 @@ public class Variant extends TreeNode {
      * @return the string, or null if the variant returns a subrule or nothing
      */
     public String getReturnString() {
-        if (returnType == ReturnType.STRING)
-            return returnString;
-        else
-            return null;
+        return returnType == ReturnType.STRING ? returnString : null;
     }
 
     /**
@@ -73,10 +60,7 @@ public class Variant extends TreeNode {
      * @return the subrule, or null if the variant returns a string or nothing
      */
     public Subrule getReturnSubrule() {
-        if (returnType == ReturnType.SUBRULE)
-            return returnSubrule;
-        else
-            return null;
+        return returnType == ReturnType.SUBRULE ? returnSubrule : null;
     }
 
     /**
@@ -104,10 +88,7 @@ public class Variant extends TreeNode {
      * @return the field name, or null if the variant does not return a string
      */
     public String getFieldName() {
-        if (returnType == ReturnType.STRING)
-            return makeIdentifierName(returnString);
-        else
-            return null;
+        return returnType == ReturnType.STRING ? makeIdentifierName(returnString) : null;
     }
 
     /**
@@ -147,8 +128,9 @@ public class Variant extends TreeNode {
     private String makeIdentifierName(String string) {
         string = string.trim().toUpperCase();
 
-        if (LEADING_DIGITS.matcher(string).matches())
+        if (LEADING_DIGITS.matcher(string).matches()) {
             string = '_' + string;
+        }
 
         string = string.replace(' ', '_');
 
@@ -162,10 +144,9 @@ public class Variant extends TreeNode {
 
         Variant variant = (Variant) o;
 
-        if (returnType != variant.returnType) return false;
-        if (!Objects.equals(returnString, variant.returnString))
-            return false;
-        return Objects.equals(returnSubrule, variant.returnSubrule);
+        return returnType == variant.returnType &&
+                Objects.equals(returnString, variant.returnString) &&
+                Objects.equals(returnSubrule, variant.returnSubrule);
     }
 
     @Override

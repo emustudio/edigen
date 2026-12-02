@@ -1,21 +1,5 @@
-/*
- * This file is part of edigen.
- *
- * Copyright (C) 2011-2023 Matúš Sulír, Peter Jakubčo
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+/* SPDX-FileCopyrightText: 2011-2026 Matúš Sulír, Peter Jakubčo
+   SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.edigen.generation;
 
 import net.emustudio.edigen.SemanticException;
@@ -46,6 +30,7 @@ public class GenerateMethodsVisitor extends Visitor {
 
     /**
      * Constructs the visitor.
+     *
      * @param output the output stream to write the code to
      */
     public GenerateMethodsVisitor(Writer output) {
@@ -68,6 +53,7 @@ public class GenerateMethodsVisitor extends Visitor {
 
     /**
      * Writes the method definition.
+     *
      * @param rule the rule node
      * @throws SemanticException never
      */
@@ -94,6 +80,7 @@ public class GenerateMethodsVisitor extends Visitor {
     /**
      * Writes the unit reading code and if the mask is not zero-only, also
      * writes the <code>switch</code> statement.
+     *
      * @param mask the mask node
      * @throws SemanticException never
      */
@@ -111,11 +98,7 @@ public class GenerateMethodsVisitor extends Visitor {
                         mask
                 );
             }
-            if (maskStart == 0) {
-                put(String.format("unit = readBits(start, %d);", maskLength), true);
-            } else {
-                put(String.format("unit = readBits(start + %d, %d);", maskStart, maskLength), true);
-            }
+            put(String.format("unit = readBits(%s, %d);", startExpression(maskStart), maskLength), true);
             unitWasRead = true;
             unitLastStart = maskStart;
             unitLastLength = maskLength;
@@ -147,6 +130,7 @@ public class GenerateMethodsVisitor extends Visitor {
 
     /**
      * Writes the <code>case</code> / <code>default</code> statement.
+     *
      * @param pattern the pattern node
      * @throws SemanticException never
      */
@@ -167,6 +151,7 @@ public class GenerateMethodsVisitor extends Visitor {
 
     /**
      * Writes the code for the recognized variant.
+     *
      * @param variant the variant node
      * @throws SemanticException never
      */
@@ -180,8 +165,8 @@ public class GenerateMethodsVisitor extends Visitor {
                 field = currentRule.getFieldName(currentRule.getNames().get(0));
 
             if (variant.getReturnString() != null) {
-                value = '"' + variant.getReturnString() + "\", " + variant.getFieldName();
-                put(String.format("instruction.add(%s, %s);", field, value));
+                value = '"' + variant.getReturnString() + "\"";
+                put(String.format("addInstruction(%s, %s);", field, value));
             } else {
                 int start = variant.getReturnSubrule().getStart();
                 int length = variant.getReturnSubrule().getLength();
@@ -194,12 +179,8 @@ public class GenerateMethodsVisitor extends Visitor {
                     );
                 }
 
-                if (start == 0) {
-                    value = String.format("readBits(start, %d)", length);
-                } else {
-                    value = String.format("readBits(start + %d, %d)", start, length);
-                }
-                put(String.format("instruction.add(%s, %s, %d);", field, value, length));
+                value = String.format("readBits(%s, %d)", startExpression(start), length);
+                put(String.format("addInstruction(%s, %s, %d);", field, value, length));
             }
         }
 
@@ -208,10 +189,11 @@ public class GenerateMethodsVisitor extends Visitor {
 
     /**
      * Writes the method invocation.
-     *
+     * <p>
      * If the rule has multiple names, one method is associated with multiple
      * rule names. So the particular field (rule name) must be passed as an
      * argument.
+     *
      * @param subrule the subrule node
      */
     @Override
@@ -222,20 +204,20 @@ public class GenerateMethodsVisitor extends Visitor {
             fieldToWrite = ", " + subrule.getFieldName();
 
         String methodName = subrule.getRule().getMethodName();
-        int start = subrule.getStart();
-        if (start == 0) {
-            put(methodName + "(start" + fieldToWrite + ");");
-        } else {
-            put(methodName + "(start + " + subrule.getStart() + fieldToWrite + ");");
-        }
+        put(methodName + "(" + startExpression(subrule.getStart()) + fieldToWrite + ");");
+    }
+
+    private static String startExpression(int offset) {
+        return offset == 0 ? "start" : "start + " + offset;
     }
 
     /**
      * Puts the line of source code into the prettifier, which writes it into
      * the output stream.
+     *
      * @param lineOfCode the line of source code
-     * @param newBlock true if double newline should be printed after the
-     *                 statement
+     * @param newBlock   true if double newline should be printed after the
+     *                   statement
      */
     private void put(String lineOfCode, boolean newBlock) {
         printer.writeLine(lineOfCode);
@@ -247,6 +229,7 @@ public class GenerateMethodsVisitor extends Visitor {
     /**
      * Puts the line of source code into the prettifier, which writes it into
      * the output stream.
+     *
      * @param lineOfCode the line of source code
      */
     private void put(String lineOfCode) {

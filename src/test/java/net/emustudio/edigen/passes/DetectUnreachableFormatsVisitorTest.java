@@ -1,21 +1,5 @@
-/*
- * This file is part of edigen.
- *
- * Copyright (C) 2011-2023 Matúš Sulír, Peter Jakubčo
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+/* SPDX-FileCopyrightText: 2011-2026 Matúš Sulír, Peter Jakubčo
+   SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.edigen.passes;
 
 import net.emustudio.edigen.SemanticException;
@@ -94,6 +78,26 @@ public class DetectUnreachableFormatsVisitorTest {
                 Set.of("A", "K", "F", "H", "J"),
                 Set.of("A", "K", "G", "H", "I"),
                 Set.of("A", "K", "G", "H", "J")
+        ));
+    }
+
+    @Test
+    public void testRepeatedInvocationsCanChooseDifferentVariants() throws SemanticException {
+        Rule c = nest(mkRule("C"), mkVariant("c"));
+        Rule d = nest(mkRule("D"), mkVariant("d"));
+        Rule b = (Rule) mkRule("B").addChildren(
+                nest(mkVariant(), mkSubrule("C").setRule(c)),
+                nest(mkVariant(), mkSubrule("D").setRule(d)));
+
+        rootRule.addChild(mkVariant("a").addChildren(
+                mkSubrule("B").setRule(b),
+                mkSubrule("B").setRule(b)));
+        decoder.addChildren(b, c, d);
+
+        runTest(Set.of(
+                Set.of("A", "C"),
+                Set.of("A", "D"),
+                Set.of("A", "C", "D")
         ));
     }
 
@@ -301,7 +305,7 @@ public class DetectUnreachableFormatsVisitorTest {
     }
 
     private void runTest(Set<Set<String>> expected) throws SemanticException {
-        DetectUnreachableFormatsVisitor visitor = new DetectUnreachableFormatsVisitor();
+        DetectUnreachableFormatsVisitor visitor = new DetectUnreachableFormatsVisitor(message -> { });
         visitor.visit(specification);
         assertEquals(expected, visitor.getReachable());
     }

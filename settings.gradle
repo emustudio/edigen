@@ -18,3 +18,10 @@
  */
 rootProject.name = 'edigen'
 
+if (providers.gradleProperty('emuLibPath').isPresent()) {
+    includeBuild(providers.gradleProperty('emuLibPath').get()) {
+        dependencySubstitution {
+            substitute module('net.emustudio:emulib') using project(':')
+        }
+    }
+}

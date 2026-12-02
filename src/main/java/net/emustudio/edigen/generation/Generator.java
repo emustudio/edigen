@@ -1,51 +1,47 @@
-/*
- * This file is part of edigen.
- *
- * Copyright (C) 2011-2023 Matúš Sulír, Peter Jakubčo
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+/* SPDX-FileCopyrightText: 2011-2026 Matúš Sulír, Peter Jakubčo
+   SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.edigen.generation;
 
+import net.emustudio.edigen.GenerationLog;
 import net.emustudio.edigen.SemanticException;
 import net.emustudio.edigen.misc.Template;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * An output code generator.
  */
 public abstract class Generator {
 
+    private final String kind;
     private final String defaultTemplate;
     private final String name;
+    private final GenerationLog log;
     private String templateFile;
     private String outputDirectory;
 
     /**
      * Constructs the part of the generator.
+     *
+     * @param kind            decoder or disassembler, used in diagnostics
      * @param defaultTemplate the path in the JAR file to the template used if
-     *        no specific template is configured
-     * @param name the name of the package + class
+     *                        no specific template is configured
+     * @param name            the name of the package + class
+     * @param log             receives generation messages
      */
-    protected Generator(String defaultTemplate, String name) {
+    protected Generator(String kind, String defaultTemplate, String name, GenerationLog log) {
+        this.kind = kind;
         this.defaultTemplate = defaultTemplate;
         this.name = name;
+        this.log = log;
     }
 
     /**
      * Returns the package name.
+     *
      * @return the package name (using the dot notation)
      */
     public String getPackageName() {
@@ -59,6 +55,7 @@ public abstract class Generator {
 
     /**
      * Returns the class name (without the package name).
+     *
      * @return the class name
      */
     public String getClassName() {
@@ -72,6 +69,7 @@ public abstract class Generator {
 
     /**
      * Sets the template file to use instead of the default one.
+     *
      * @param templateFile the template path
      */
     public void setTemplateFile(String templateFile) {
@@ -80,6 +78,7 @@ public abstract class Generator {
 
     /**
      * Sets the directory to write the generated file to.
+     *
      * @param outputDirectory the output directory name
      */
     public void setOutputDirectory(String outputDirectory) {
@@ -88,31 +87,35 @@ public abstract class Generator {
 
     /**
      * Generates the output file from the current AST.
-     * @throws IOException when the file can not be read / written
+     *
+     * @throws IOException       when the file can not be read / written
      * @throws SemanticException when there is a semantic error in the input file
      */
     public void generate() throws IOException, SemanticException {
-        BufferedReader templateReader = null;
-        BufferedWriter outputWriter = null;
-
-        try {
-            templateReader = openTemplate();
-            outputWriter = openOutput();
-
-            Template template = new Template(templateReader, outputWriter);
+        Path output = (outputDirectory == null ? Path.of(getClassName() + ".java")
+                : Path.of(outputDirectory, getClassName() + ".java")).toAbsolutePath();
+        String templateDescription = templateFile == null
+                ? "bundled template " + defaultTemplate
+                : "custom template " + Path.of(templateFile).toAbsolutePath();
+        log.debug(() -> "Generating " + name + " using " + templateDescription);
+        BufferedReader templateReader = openTemplate();
+        try (BufferedReader input = templateReader;
+             BufferedWriter outputWriter = new BufferedWriter(new FileWriter(output.toFile()))) {
+            Template template = new Template(input, outputWriter);
             fillTemplate(template);
             template.write();
-        } finally {
-            if (templateReader != null)
-                templateReader.close();
-
-            if (outputWriter != null)
-                outputWriter.close();
+        } catch (IOException ex) {
+            throw new IOException("Cannot generate " + kind + " " + name + " at " + output
+                    + " using " + templateDescription + ": " + ex.getMessage(), ex);
+        } catch (SemanticException ex) {
+            throw new SemanticException("Cannot generate " + kind + " " + name + " at " + output, ex);
         }
+        log.info("Wrote " + kind + " " + name + " to " + output);
     }
 
     /**
      * Sets the variables used in the template file.
+     *
      * @param template the template object
      * @throws SemanticException on template filling / code generation failure
      */
@@ -123,36 +126,25 @@ public abstract class Generator {
 
     /**
      * Opens the reader of the template file.
+     *
      * @return the template reader
      * @throws FileNotFoundException when the file can not be open
      */
-    private BufferedReader openTemplate() throws FileNotFoundException {
+    private BufferedReader openTemplate() throws IOException {
         BufferedReader templateSource;
 
         if (templateFile != null) {
-            templateSource = new BufferedReader(new FileReader(templateFile));
+            try {
+                templateSource = Files.newBufferedReader(new File(templateFile).toPath(), StandardCharsets.UTF_8);
+            } catch (IOException ex) {
+                throw new IOException("Cannot read " + kind + " template "
+                        + Path.of(templateFile).toAbsolutePath() + ": " + ex.getMessage(), ex);
+            }
         } else {
             InputStream stream = getClass().getResourceAsStream(defaultTemplate);
             templateSource = new BufferedReader(new InputStreamReader(stream));
         }
 
         return templateSource;
-    }
-
-    /**
-     * Opens the writer of the output file.
-     * @return the file writer
-     * @throws IOException when the file can not be open for writing
-     */
-    private BufferedWriter openOutput() throws IOException {
-        String outputFile = getClassName() + ".java";
-        File outputPath;
-
-        if (outputDirectory != null)
-            outputPath = new File(outputDirectory, outputFile);
-        else
-            outputPath = new File(outputFile);
-
-        return new BufferedWriter(new FileWriter(outputPath));
     }
 }

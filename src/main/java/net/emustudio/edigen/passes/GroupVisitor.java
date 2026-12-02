@@ -1,21 +1,5 @@
-/*
- * This file is part of edigen.
- *
- * Copyright (C) 2011-2023 Matúš Sulír, Peter Jakubčo
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
+/* SPDX-FileCopyrightText: 2011-2026 Matúš Sulír, Peter Jakubčo
+   SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.edigen.passes;
 
 import net.emustudio.edigen.SemanticException;
@@ -58,8 +42,11 @@ import java.util.Map;
  */
 public class GroupVisitor extends Visitor {
 
-    private boolean savingBits;
-    private BitSequence savedBits;
+    /**
+     * Constructs a new group visitor.
+     */
+    public GroupVisitor() {
+    }
 
     /**
      * Groups the rule recursively.
@@ -73,33 +60,25 @@ public class GroupVisitor extends Visitor {
     }
 
     /**
-     * If the current task is to save bits, saves them and returns the control;
-     * otherwise groups the mask's children and thus continues the traversal.
+     * Groups the mask's children and continues the traversal.
      *
      * @param mask the mask node
      * @throws SemanticException never
      */
     @Override
     public void visit(Mask mask) throws SemanticException {
-        if (savingBits)
-            savedBits = mask.getBits();
-        else
-            group(mask);
+        group(mask);
     }
 
     /**
-     * If the current task is to save bits, saves them and returns the control;
-     * otherwise groups the pattern's children and thus continues the traversal.
+     * Groups the pattern's children and continues the traversal.
      *
      * @param pattern the pattern node
      * @throws SemanticException never
      */
     @Override
     public void visit(Pattern pattern) throws SemanticException {
-        if (savingBits)
-            savedBits = pattern.getBits();
-        else
-            group(pattern);
+        group(pattern);
     }
 
     /**
@@ -113,17 +92,14 @@ public class GroupVisitor extends Visitor {
 
         // group children
         for (TreeNode child : node.getChildren()) {
-            // obtain the bit sequence
-            savedBits = null;
-            savingBits = true;
-            child.accept(this);
+            BitSequence bits = bitsOf(child);
 
             // add the node to the corresponding group
-            if (savedBits != null) {
-                TreeNode uniqueChild = uniqueChildren.get(savedBits);
+            if (bits != null) {
+                TreeNode uniqueChild = uniqueChildren.get(bits);
 
                 if (uniqueChild == null) {
-                    uniqueChildren.put(savedBits, child);
+                    uniqueChildren.put(bits, child);
                 } else {
                     child.remove();
                     uniqueChild.addChild(child.getChild(0));
@@ -132,7 +108,16 @@ public class GroupVisitor extends Visitor {
         }
 
         // traverse
-        savingBits = false;
         node.acceptChildren(this);
+    }
+
+    private static BitSequence bitsOf(TreeNode node) {
+        if (node instanceof Mask) {
+            return ((Mask) node).getBits();
+        }
+        if (node instanceof Pattern) {
+            return ((Pattern) node).getBits();
+        }
+        return null;
     }
 }
