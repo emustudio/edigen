@@ -15,6 +15,8 @@ For system architecture and detailed technical documentation, visit https://www.
 
 ## Usage
 
+Current release on Maven Central: `net.emustudio:edigen:1.6.0`.
+
 The best way to use Edigen either with:
 
 - [edigen-gradle-plugin](https://github.com/emustudio/edigen-gradle-plugin)
