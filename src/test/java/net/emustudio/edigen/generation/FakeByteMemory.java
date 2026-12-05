@@ -36,6 +36,11 @@ class FakeByteMemory implements MemoryContext<Byte> {
     // ---- MemoryContext implementation ----
 
     @Override
+    public String getName() {
+        return "Edigen test memory";
+    }
+
+    @Override
     public Byte read(int position) {
         return data.getOrDefault(position, (byte) 0);
     }
