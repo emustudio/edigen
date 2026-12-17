@@ -313,6 +313,31 @@ public class DetectUnreachableFormatsVisitorTest {
         ));
     }
 
+    @Test
+    public void testOptionalValueKeepsFormatReachableWithoutIt() throws SemanticException {
+        Rule rb = nest(mkRule("B"), mkVariant("Bs"));
+        rootRule.addChild(mkVariant("As"));
+        decoder.addChildren(rb);
+
+        disassembler.addChild(new Format("").addChildren(new Value("A"), optional(new Value("B"))));
+        runTest(Set.of(Set.of("A")));
+    }
+
+    @Test(expected = SemanticException.class)
+    public void testFormatIsUnreachableWhenNoOptionalCombinationIsReachable() throws SemanticException {
+        Rule rb = nest(mkRule("B"), mkVariant("Bs"));
+        rootRule.addChild(mkVariant("As"));
+        decoder.addChildren(rb);
+
+        disassembler.addChild(new Format("").addChildren(optional(new Value("A")), new Value("B")));
+        runTest(Set.of(Set.of("A")));
+    }
+
+    private static Value optional(Value value) {
+        value.setOptional(true);
+        return value;
+    }
+
     private void runTest(Set<Set<String>> expected) throws SemanticException {
         DetectUnreachableFormatsVisitor visitor = new DetectUnreachableFormatsVisitor(message -> { });
         visitor.visit(specification);

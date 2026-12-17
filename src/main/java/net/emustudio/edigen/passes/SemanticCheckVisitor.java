@@ -6,8 +6,11 @@ import net.emustudio.edigen.SemanticException;
 import net.emustudio.edigen.Visitor;
 import net.emustudio.edigen.nodes.*;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * A visitor which checks for additional semantic errors (not directly related to name resolution).
@@ -21,7 +24,8 @@ public class SemanticCheckVisitor extends Visitor {
     }
 
     private final Set<Set<String>> formatSet = new HashSet<>();
-    private final Set<String> valueSet = new HashSet<>();
+    private final Set<String> requiredValues = new HashSet<>();
+    private final List<String> optionalValues = new ArrayList<>();
     private boolean variantReturns;
     private final Set<String> returningRules = new HashSet<>();
     private Subrule subruleWithoutLength;
@@ -93,31 +97,35 @@ public class SemanticCheckVisitor extends Visitor {
      * Finds out whether the particular set of rules was not already used.
      * <p>
      * Otherwise it would be ambiguous which format to apply when the decoded
-     * instruction contained this set of rules.
+     * instruction contained this set of rules. A format with optional values
+     * applies to every set of rules with or without each optional value.
      *
      * @param format the format node
      * @throws SemanticException if the set of values was used in multiple
-     *                           formats
+     *                           formats, or if all values are optional
      */
     @Override
     public void visit(Format format) throws SemanticException {
-        valueSet.clear();
+        requiredValues.clear();
+        optionalValues.clear();
         format.acceptChildren(this);
 
-        if (!formatSet.contains(valueSet)) {
-            formatSet.add(valueSet);
-        } else {
-            StringBuilder values = new StringBuilder();
+        if (requiredValues.isEmpty() && !optionalValues.isEmpty()) {
+            throw new SemanticException("Format needs a value which is not optional", format);
+        }
 
-            for (String value : valueSet) {
-                if (values.length() != 0)
-                    values.append(", ");
-
-                values.append(value);
+        for (int present = 0; present < 1 << optionalValues.size(); present++) {
+            Set<String> valueSet = new HashSet<>(requiredValues);
+            for (int i = 0; i < optionalValues.size(); i++) {
+                if ((present & (1 << i)) != 0) {
+                    valueSet.add(optionalValues.get(i));
+                }
             }
 
-            throw new SemanticException("Set of values \"" + values
-                    + "\" is contained in multiple disassembler formats", format);
+            if (!formatSet.add(valueSet)) {
+                throw new SemanticException("Set of values \"" + String.join(", ", new TreeSet<>(valueSet))
+                        + "\" is contained in multiple disassembler formats", format);
+            }
         }
     }
 
@@ -134,11 +142,14 @@ public class SemanticCheckVisitor extends Visitor {
      */
     @Override
     public void visit(Value value) throws SemanticException {
-        if (returningRules.contains(value.getName())) {
-            valueSet.add(value.getName());
-        } else {
+        if (!returningRules.contains(value.getName())) {
             throw new SemanticException("Rule \"" + value.getName() + "\" never"
                     + " returns a value, but is used in the disassembler", value);
+        }
+        if (value.isOptional()) {
+            optionalValues.add(value.getName());
+        } else {
+            requiredValues.add(value.getName());
         }
     }
 

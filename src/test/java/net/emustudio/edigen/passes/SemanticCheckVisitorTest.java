@@ -82,4 +82,46 @@ public class SemanticCheckVisitorTest {
         specification.accept(new ResolveNamesVisitor());
         specification.accept(new SemanticCheckVisitor());
     }
+
+    @Test(expected = SemanticException.class)
+    public void testFormatWithoutOptionalValueCannotRepeatAnotherFormat() throws SemanticException {
+        // rule = "something": ;
+        // other = "other": ;
+        // %%
+        // "" = rule
+        // "" = [other] rule
+        Rule other = new Rule("other");
+        Variant otherVariant = new Variant();
+        otherVariant.setReturnString("other");
+        other.addChild(otherVariant);
+        decoder.addChild(other);
+
+        format.addChild(new Value("rule"));
+        Format format2 = new Format("");
+        format2.addChildren(optional(new Value("other")), new Value("rule"));
+        disassembler.addChild(format2);
+
+        variant.setReturnString("something");
+        Specification specification = new Specification(decoder, disassembler);
+        specification.accept(new ResolveNamesVisitor());
+        specification.accept(new SemanticCheckVisitor());
+    }
+
+    @Test(expected = SemanticException.class)
+    public void testFormatNeedsValueWhichIsNotOptional() throws SemanticException {
+        // rule = "something": ;
+        // %%
+        // "" = [rule]
+        format.addChild(optional(new Value("rule")));
+
+        variant.setReturnString("something");
+        Specification specification = new Specification(decoder, disassembler);
+        specification.accept(new ResolveNamesVisitor());
+        specification.accept(new SemanticCheckVisitor());
+    }
+
+    private static Value optional(Value value) {
+        value.setOptional(true);
+        return value;
+    }
 }

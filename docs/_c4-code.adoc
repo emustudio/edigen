@@ -125,8 +125,9 @@ stop
 
 | 4 | `SemanticCheckVisitor`
 | Validate remaining semantics: unbounded subrule only at a variant end, no
-  duplicated disassembler value sets, every disassembler value must come from a
-  returning rule.
+  duplicated disassembler value sets (counting each combination of optional
+  values), a format needs a value which is not optional, every disassembler value
+  must come from a returning rule.
 
 | 5 | `InferPrePatternsVisitor`
 | Split a variant that overlaps a sibling because of a subrule without a
@@ -165,7 +166,8 @@ stop
 
 | 14 | `DetectUnreachableFormatsVisitor`
 | Compute reachable decoder-key sets and compare with disassembler value sets;
-  report unreachable formats as errors and missing formats as information.
+  report unreachable formats as errors and missing formats as information. A
+  format with optional values is reachable when any combination of them is.
 |===
 
 .Resulting decoder subtree shape

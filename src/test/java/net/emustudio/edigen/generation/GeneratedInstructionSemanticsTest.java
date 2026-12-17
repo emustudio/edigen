@@ -163,6 +163,50 @@ public class GeneratedInstructionSemanticsTest {
     }
 
     @Test
+    public void testOptionalFormatValueIsEmptyWhenNotDecoded() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = prefix(8) instruction | \"nop\": 0x90 | \"mov %X\": 0x88 imm(8);\n"
+                + "prefix = \"es: \": 0x26 | \"lock \": 0xF0;\n"
+                + "%%\n"
+                + "\"%s%s\" = [prefix] instruction;\n"
+                + "\"%s%s\" = [prefix] instruction imm;\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{(byte) 0x90});
+            memory.writeBytes(0x200, new byte[]{0x26, (byte) 0x90});
+            memory.writeBytes(0x300, new byte[]{(byte) 0x88, 0x12});
+            memory.writeBytes(0x400, new byte[]{(byte) 0xF0, 0x26, (byte) 0x88, 0x12});
+            Decoder optionalDecoder = compiled.newDecoder(memory);
+
+            assertEquals("nop", optionalDecoder.decode(0x100).mnemonic());
+            assertEquals("es: nop", optionalDecoder.decode(0x200).mnemonic());
+            assertEquals("mov 12", optionalDecoder.decode(0x300).mnemonic());
+            assertEquals("es: mov 12", optionalDecoder.decode(0x400).mnemonic());
+        }
+    }
+
+    @Test
+    public void testOptionalValueBeyondDecodedKeysIsEmpty() throws Exception {
+        // prefix gets rule code 10, beyond the decoder's initial key capacity
+        String spec = "root instruction;\n"
+                + "instruction = prefix(8) instruction | \"nop\": 0x90 | \"mov %s\": 0x88 r1(8);\n"
+                + "r1, r2, r3, r4, r5, r6, r7, r8 = \"AL\": 0x00 | \"CL\": 0x01;\n"
+                + "prefix = \"es: \": 0x26;\n"
+                + "%%\n"
+                + "\"%s%s\" = [prefix] instruction;\n"
+                + "\"%s%s\" = [prefix] instruction r1;\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{(byte) 0x90});
+            memory.writeBytes(0x200, new byte[]{0x26, (byte) 0x88, 0x01});
+            Decoder optionalDecoder = compiled.newDecoder(memory);
+
+            assertEquals("nop", optionalDecoder.decode(0x100).mnemonic());
+            assertEquals("es: mov CL", optionalDecoder.decode(0x200).mnemonic());
+        }
+    }
+
+    @Test
     public void testDecoderReadsUnalignedThirtyTwoBitOperandAcrossFiveBytes() throws Exception {
         byte[] image = {(byte) 0xF1, 0x23, 0x45, 0x67, (byte) 0x80};
         memory.writeBytes(0x300, image);

@@ -291,18 +291,26 @@ public class %decoder_class% implements Decoder {
 
         /**
         * A parameter of a format (a rule and a constant-decoding strategy).
+        * An optional parameter may be missing; it is then formatted as an empty string.
         */
         private static class Parameter {
             private final int ruleCode;
             private final BitOperations bitOperations;
+            private final boolean optional;
 
             public Parameter(int ruleCode, BitOperations bitOperations) {
+                this(ruleCode, bitOperations, false);
+            }
+
+            public Parameter(int ruleCode, BitOperations bitOperations, boolean optional) {
                 this.ruleCode = ruleCode;
                 this.bitOperations = bitOperations;
+                this.optional = optional;
             }
 
             public int getRuleCode() { return ruleCode; }
             public BitOperations getBitOperations() { return bitOperations; }
+            public boolean isOptional() { return optional; }
         }
 
         /**
@@ -343,13 +351,27 @@ public class %decoder_class% implements Decoder {
             formatMap = new HashMap<>();
 
             for (int i = 0; i < formats.length; i++) {
-                Set<Integer> ruleCodes = new HashSet<>();
+                List<Set<Integer>> ruleCodeSets = new ArrayList<>();
+                ruleCodeSets.add(new HashSet<>());
 
                 for (Parameter parameter : parameters[i]) {
-                    ruleCodes.add(parameter.getRuleCode());
+                    int count = ruleCodeSets.size();
+                    for (int j = 0; j < count; j++) {
+                        Set<Integer> ruleCodes = ruleCodeSets.get(j);
+                        if (parameter.isOptional()) {
+                            Set<Integer> withParameter = new HashSet<>(ruleCodes);
+                            withParameter.add(parameter.getRuleCode());
+                            ruleCodeSets.add(withParameter);
+                        } else {
+                            ruleCodes.add(parameter.getRuleCode());
+                        }
+                    }
                 }
 
-                formatMap.put(ruleCodes, new MnemonicFormat(formats[i], parameters[i]));
+                MnemonicFormat format = new MnemonicFormat(formats[i], parameters[i]);
+                for (Set<Integer> ruleCodes : ruleCodeSets) {
+                    formatMap.put(ruleCodes, format);
+                }
             }
         }
 
@@ -381,13 +403,17 @@ public class %decoder_class% implements Decoder {
                     break;
                 }
 
+                int ruleCode = parameter.getRuleCode();
+                Bits value = ruleCode < bits.length ? bits[ruleCode] : null;
+                String string = ruleCode < strings.length ? strings[ruleCode] : null;
                 String replaced;
-                Bits value = bits[parameter.getRuleCode()];
                 if (value != null) {
                     value = parameter.getBitOperations().apply(value);
                     replaced = formatValue(mnemonic.charAt(position + 1), value);
+                } else if (string != null) {
+                    replaced = string;
                 } else {
-                    replaced = strings[parameter.getRuleCode()];
+                    replaced = ""; // an optional parameter which was not decoded
                 }
 
                 mnemonic.replace(position, position + 2, replaced);

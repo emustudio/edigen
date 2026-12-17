@@ -163,6 +163,7 @@ A *constant* is a hexadecimal (`0xF`) or binary (`01`) literal. Constants are th
 that must match exactly for the variant to be selected; they make the choice between
 variants unambiguous.
 
+[[subrules]]
 === Subrules
 
 A *subrule* is a reference to another rule. Its full form is:
@@ -243,6 +244,20 @@ For the result `{instruction: "sub", dst_reg: "Y", immediate: 3}`, the first for
 `"%s %s, %s" = instruction dst_reg src_reg` does not apply (the result has no `src_reg`),
 but the second `"%s %s, %d" = instruction dst_reg immediate` matches, producing
 `sub Y, 3`.
+
+=== Optional values
+
+A rule name in square brackets is *optional*: the format applies whether the result
+contains it or not. A missing optional value is formatted as an empty string.
+
+[source,text]
+----
+"%s%s" = [prefix] instruction ;
+----
+
+With the rules from the <<subrules,Subrules>> section, this one format renders both `nop` and
+`es: nop`. A format needs at least one value which is not optional, and no two formats
+may apply to the same set of rules.
 
 === Format specifiers
 
@@ -353,7 +368,7 @@ PrePattern    ::= "[" Constant "]" ;
 Constant      ::= HEX_NUMBER | BIN_NUMBER ;
 
 Disassembler  ::= Format+ ;
-Format        ::= STRING "=" Value+ ";" ;
+Format        ::= STRING "=" ( "[" Value "]" | Value )+ ";" ;
 Value         ::= ID ( "(" ID ( "," ID )* ")" )? ;
 
 ID            ::= [A-Za-z_]+ [A-Za-z_0-9]* ;

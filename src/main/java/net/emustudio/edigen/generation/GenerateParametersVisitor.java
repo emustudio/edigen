@@ -86,7 +86,7 @@ public class GenerateParametersVisitor extends Visitor {
         }
 
         writer.print("new Parameter(" + value.getFieldName()
-                + ", BitOperations.builder()" + strategies + ")");
+                + ", BitOperations.builder()" + strategies + (value.isOptional() ? ", true" : "") + ")");
     }
 
     private String findBitOperationForStrategy(String strategy, Value value) throws SemanticException {

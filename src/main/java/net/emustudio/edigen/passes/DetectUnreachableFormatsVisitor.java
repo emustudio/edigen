@@ -43,6 +43,8 @@ import java.util.stream.Collectors;
  *     sets are not reported as reachable formats.</li>
  *     <li>Disassembler formats are compared as unordered sets of decoder keys, so value order in the format does not
  *     matter.</li>
+ *     <li>A format with optional values applies to its key set with or without each optional value. It is
+ *     unreachable only when none of these key sets is reachable.</li>
  * </ul>
  * The visitor therefore reports every disassembler format whose decoder key set cannot be produced by any reachable
  * decoder path, while allowing recursive rule references to participate in the analysis.
@@ -59,8 +61,10 @@ public class DetectUnreachableFormatsVisitor extends Visitor {
     }
 
     private final Set<Set<String>> reachable = new HashSet<>();
-    private final Set<Set<String>> formats = new HashSet<>();
-    private Set<String> currentFormat;
+    // every format's full key set, mapped to the key sets it applies to with or without its optional values
+    private final Map<Set<String>, Set<Set<String>>> formats = new HashMap<>();
+    private Set<String> requiredKeys;
+    private List<String> optionalKeys;
 
     /**
      * Returns the set of reachable format sets.
@@ -130,14 +134,20 @@ public class DetectUnreachableFormatsVisitor extends Visitor {
         disassembler.acceptChildren(this);
 
         // detects unreachable formats (missing formats are ok)
-        if (!reachable.containsAll(formats)) {
-            Set<Set<String>> cp = new HashSet<>(formats);
-            cp.removeAll(reachable);
-            throw new SemanticException("Unreachable formats: " + cp, disassembler);
+        Set<Set<String>> unreachable = new HashSet<>();
+        Set<Set<String>> covered = new HashSet<>();
+        for (Map.Entry<Set<String>, Set<Set<String>>> format : formats.entrySet()) {
+            if (Collections.disjoint(format.getValue(), reachable)) {
+                unreachable.add(format.getKey());
+            }
+            covered.addAll(format.getValue());
         }
-        if (!formats.containsAll(reachable)) {
+        if (!unreachable.isEmpty()) {
+            throw new SemanticException("Unreachable formats: " + unreachable, disassembler);
+        }
+        if (!covered.containsAll(reachable)) {
             Set<Set<String>> cp = new HashSet<>(reachable);
-            cp.removeAll(formats);
+            cp.removeAll(covered);
             String missing = cp.stream()
                     .map(fields -> fields.stream().sorted().collect(Collectors.joining(", ", "[", "]")))
                     .sorted()
@@ -149,16 +159,36 @@ public class DetectUnreachableFormatsVisitor extends Visitor {
 
     @Override
     public void visit(Format format) throws SemanticException {
-        currentFormat = new HashSet<>();
+        requiredKeys = new HashSet<>();
+        optionalKeys = new ArrayList<>();
         format.acceptChildren(this);
-        if (!currentFormat.isEmpty()) {
-            formats.add(currentFormat);
+
+        Set<Set<String>> keySets = new HashSet<>();
+        for (int present = 0; present < 1 << optionalKeys.size(); present++) {
+            Set<String> keys = new HashSet<>(requiredKeys);
+            for (int i = 0; i < optionalKeys.size(); i++) {
+                if ((present & (1 << i)) != 0) {
+                    keys.add(optionalKeys.get(i));
+                }
+            }
+            if (!keys.isEmpty()) {
+                keySets.add(keys);
+            }
+        }
+        if (!keySets.isEmpty()) {
+            Set<String> allKeys = new HashSet<>(requiredKeys);
+            allKeys.addAll(optionalKeys);
+            formats.computeIfAbsent(allKeys, keys -> new HashSet<>()).addAll(keySets);
         }
     }
 
     @Override
     public void visit(Value value) throws SemanticException {
-        currentFormat.add(value.getName());
+        if (value.isOptional()) {
+            optionalKeys.add(value.getName());
+        } else {
+            requiredKeys.add(value.getName());
+        }
     }
 
     private void collectReachableRuleVariants(Rule rule, Map<Rule, List<Variant>> reachableRuleVariants) {

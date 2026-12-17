@@ -15,6 +15,7 @@ public class Value extends TreeNode {
     private final String name;
     private Rule rule;
     private List<String> strategies = Collections.emptyList();
+    private boolean optional;
 
     /**
      * Constructs the value.
@@ -80,6 +81,24 @@ public class Value extends TreeNode {
     }
 
     /**
+     * Returns true if the format also applies when this value is not decoded.
+     *
+     * @return true if the value is optional
+     */
+    public boolean isOptional() {
+        return optional;
+    }
+
+    /**
+     * Sets whether the format also applies when this value is not decoded.
+     *
+     * @param optional true if the value is optional
+     */
+    public void setOptional(boolean optional) {
+        this.optional = optional;
+    }
+
+    /**
      * Accepts the visitor.
      *
      * @param visitor the visitor object
@@ -97,7 +116,7 @@ public class Value extends TreeNode {
      */
     @Override
     public String toString() {
-        return "Value: " + name;
+        return "Value: " + (optional ? "[" + name + "]" : name);
     }
 
     @Override
@@ -109,6 +128,7 @@ public class Value extends TreeNode {
 
         if (!Objects.equals(name, value.name)) return false;
         if (!Objects.equals(rule, value.rule)) return false;
+        if (optional != value.optional) return false;
         return Objects.equals(strategies, value.strategies);
     }
 
@@ -117,6 +137,7 @@ public class Value extends TreeNode {
         Value cp = new Value(name);
         cp.setRule(rule);
         cp.setStrategies(strategies);
+        cp.setOptional(optional);
         return cp;
     }
 }

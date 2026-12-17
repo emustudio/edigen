@@ -324,27 +324,39 @@ Format Format():
 
 void ValueSet(Format format):
 {
+    Value value;
+}
+{
+    (
+        (
+            <L_BRACE> value = Value() <R_BRACE> { value.setOptional(true); }
+          | value = Value()
+        )
+        { format.addChild(value); }
+    )+
+}
+
+Value Value():
+{
     Token ruleName;
     Value value;
     Token strategy;
     List<String> strategies;
 }
 {
+    ruleName = <ID>
+    {
+        value = new Value(ruleName.image);
+        value.setLine(ruleName.beginLine);
+    }
     (
-        ruleName = <ID>
-        {
-            value = new Value(ruleName.image);
-            value.setLine(ruleName.beginLine);
-            format.addChild(value);
-        }
+        <L_PAREN> { strategies = new ArrayList<String>(); }
+        strategy = <ID> { strategies.add(strategy.image); }
         (
-            <L_PAREN> { strategies = new ArrayList<String>(); }
-            strategy = <ID> { strategies.add(strategy.image); }
-            (
-              <COMMA>
-              strategy = <ID> { strategies.add(strategy.image); }
-            )*
-            <R_PAREN> { value.setStrategies(strategies); }
-        )?
-    )+
+          <COMMA>
+          strategy = <ID> { strategies.add(strategy.image); }
+        )*
+        <R_PAREN> { value.setStrategies(strategies); }
+    )?
+    { return value; }
 }
