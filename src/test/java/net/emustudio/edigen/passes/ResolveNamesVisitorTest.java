@@ -89,6 +89,17 @@ public class ResolveNamesVisitorTest {
         assertNull(inferredVariant.getReturnSubrule().getRule());
     }
 
+    @Test(expected = SemanticException.class)
+    public void testImplicitSubruleWithDifferentLengths() throws SemanticException {
+        // rule = value(8) | value(16);
+        variant.addChild(new Subrule("value", 8, null));
+        Variant other = new Variant();
+        other.addChild(new Subrule("value", 16, null));
+        rule.addChild(other);
+
+        decoder.accept(new ResolveNamesVisitor());
+    }
+
     @Test
     public void testValueHasAssociatedRule() throws SemanticException {
         // "" = rule ;

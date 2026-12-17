@@ -27,6 +27,7 @@ public class ResolveNamesVisitor extends Visitor {
 
     private final Map<String, Rule> rules = new LinkedHashMap<>();
     private final List<Rule> inferredRules = new ArrayList<>();
+    private final Map<Rule, Integer> inferredLengths = new IdentityHashMap<>();
     private final Set<String> ruleFieldNames = new LinkedHashSet<>();
     private String searchedSubrule;
     private Subrule foundSubrule;
@@ -116,12 +117,19 @@ public class ResolveNamesVisitor extends Visitor {
         } else {
             Rule rule = rules.get(subrule.getName());
 
-            if (rule != null)
+            if (rule != null) {
+                Integer inferredLength = inferredLengths.get(rule);
+                if (inferredLength != null && subrule.getLength() != null
+                        && !inferredLength.equals(subrule.getLength())) {
+                    throw new SemanticException("Implicit subrule \"" + subrule.getName()
+                            + "\" is used with lengths " + inferredLength + " and " + subrule.getLength(), subrule);
+                }
                 subrule.setRule(rule);
-            else if (subrule.getLength() != null) {
+            } else if (subrule.getLength() != null) {
                 Rule inferred = inferImplicitRule(subrule);
                 rules.put(subrule.getName(), inferred);
                 inferredRules.add(inferred);
+                inferredLengths.put(inferred, subrule.getLength());
                 subrule.setRule(inferred);
             } else {
                 throw new SemanticException("Subrule \"" + subrule.getName()
@@ -149,10 +157,11 @@ public class ResolveNamesVisitor extends Visitor {
         }
     }
 
+    // Pre-patterns stay with each reference: the parent mask checks them, and one implicit rule serves all references.
     private Rule inferImplicitRule(Subrule originalSubrule) {
         Rule rule = new Rule(originalSubrule.getName());
         Variant variant = new Variant();
-        Subrule subrule = new Subrule("arg", originalSubrule.getLength(), originalSubrule.getPrePattern());
+        Subrule subrule = new Subrule("arg", originalSubrule.getLength(), null);
         variant.addChild(subrule);
         variant.setReturnSubrule(subrule);
         rule.addChild(variant);

@@ -120,6 +120,23 @@ public class GeneratedInstructionSemanticsTest {
     }
 
     @Test
+    public void testImplicitSubruleAcceptsEachOfItsPrePatterns() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = \"plus %X\": 0x01 value[0](8) | \"minus %X\": 0x02 value[1](8);\n"
+                + "%%\n"
+                + "\"%s\" = instruction value;\n";
+
+        try (EdigenTestCompiler.Compiled signed = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x01, 0x05});
+            memory.writeBytes(0x200, new byte[]{0x02, (byte) 0x85});
+            Decoder signedDecoder = signed.newDecoder(memory);
+
+            assertEquals("plus 5", signedDecoder.decode(0x100).mnemonic());
+            assertEquals("minus 85", signedDecoder.decode(0x200).mnemonic());
+        }
+    }
+
+    @Test
     public void testDecoderReadsUnalignedThirtyTwoBitOperandAcrossFiveBytes() throws Exception {
         byte[] image = {(byte) 0xF1, 0x23, 0x45, 0x67, (byte) 0x80};
         memory.writeBytes(0x300, image);
