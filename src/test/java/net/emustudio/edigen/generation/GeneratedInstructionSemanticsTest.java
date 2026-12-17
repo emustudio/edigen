@@ -4,6 +4,7 @@ package net.emustudio.edigen.generation;
 
 import net.emustudio.emulib.plugin.cpu.DecodedInstruction;
 import net.emustudio.emulib.plugin.cpu.Decoder;
+import net.emustudio.emulib.plugin.cpu.InvalidInstructionException;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -133,6 +134,31 @@ public class GeneratedInstructionSemanticsTest {
 
             assertEquals("plus 5", signedDecoder.decode(0x100).mnemonic());
             assertEquals("minus 85", signedDecoder.decode(0x200).mnemonic());
+        }
+    }
+
+    @Test
+    public void testSubruleTakesLeadingConstantsOfItsRule() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = prefix(8) instruction | \"nop\": 0x90 | \"mov %X\": 0x88 imm(8);\n"
+                + "prefix = \"es: \": 0x26 | \"lock \": 0xF0;\n"
+                + "%%\n"
+                + "\"%s%s\" = prefix instruction;\n"
+                + "\"%s%s\" = prefix instruction imm;\n"
+                + "\"%s\" = instruction;\n"
+                + "\"%s\" = instruction imm;\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x26, (byte) 0x90});
+            memory.writeBytes(0x200, new byte[]{(byte) 0xF0, 0x26, (byte) 0x88, 0x12});
+            memory.writeBytes(0x300, new byte[]{0x27});
+            Decoder prefixDecoder = compiled.newDecoder(memory);
+
+            assertEquals("es: nop", prefixDecoder.decode(0x100).mnemonic());
+            DecodedInstruction mov = prefixDecoder.decode(0x200);
+            assertEquals(4, mov.length());
+            assertEquals("es: mov 12", mov.mnemonic());
+            assertThrows(InvalidInstructionException.class, () -> prefixDecoder.decode(0x300));
         }
     }
 

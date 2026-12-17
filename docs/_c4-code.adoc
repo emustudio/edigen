@@ -93,6 +93,7 @@ start
 :DetectRootRulesVisitor;
 :DetectUnusedRulesVisitor;
 :SemanticCheckVisitor;
+:InferPrePatternsVisitor;
 :MergePatternsVisitor;
 :SortVisitor;
 :SplitVisitor;
@@ -127,37 +128,42 @@ stop
   duplicated disassembler value sets, every disassembler value must come from a
   returning rule.
 
-| 5 | `MergePatternsVisitor`
+| 5 | `InferPrePatternsVisitor`
+| Split a variant that overlaps a sibling because of a subrule without a
+  pre-pattern into one variant per leading constant of the referenced rule, used
+  as the pre-pattern.
+
+| 6 | `MergePatternsVisitor`
 | First major rewrite: concatenate each variant's constants into one `Mask` + one
   `Pattern` and compute subrule bit offsets.
 
-| 6 | `SortVisitor`
+| 7 | `SortVisitor`
 | Order variants by mask length so decoding never reads beyond the current
   instruction.
 
-| 7 | `SplitVisitor`
+| 8 | `SplitVisitor`
 | Split masks/patterns longer than the decoder unit size (32 bits) into a vertical
   chain, enabling long / variable-length instructions.
 
-| 8 | `PushDownVariantsVisitor`
+| 9 | `PushDownVariantsVisitor`
 | Push variants to the leaves so the tree becomes a real decision tree: internal
   nodes test bits, leaves commit to a variant.
 
-| 9 | `GroupVisitor`
+| 10 | `GroupVisitor`
 | Merge sibling masks/patterns with identical bit sequences so shared prefixes
   collapse into common decision nodes.
 
-| 10 | `DetectAmbiguousVisitor`
+| 11 | `DetectAmbiguousVisitor`
 | On the grouped tree, detect variant and path ambiguity (non-mutating check).
 
-| 11 | `NarrowMasksVisitor`
+| 12 | `NarrowMasksVisitor`
 | Keep one child mask on the main path; move the rest under a synthetic empty
   `Pattern` that models the "try next mask" default branch.
 
-| 12 | `RemoveUnreachablePatternsVisitor`
+| 13 | `RemoveUnreachablePatternsVisitor`
 | Drop pattern layers under zero-only masks (their comparison is always true).
 
-| 13 | `DetectUnreachableFormatsVisitor`
+| 14 | `DetectUnreachableFormatsVisitor`
 | Compute reachable decoder-key sets and compare with disassembler value sets;
   report unreachable formats as errors and missing formats as information.
 |===

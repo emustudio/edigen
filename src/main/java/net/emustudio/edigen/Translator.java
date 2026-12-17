@@ -95,6 +95,7 @@ public class Translator {
                 new DetectRootRulesVisitor(),
                 new DetectUnusedRulesVisitor(),
                 new SemanticCheckVisitor(),
+                new InferPrePatternsVisitor(),
                 new MergePatternsVisitor(),
                 new SortVisitor(),
                 new SplitVisitor(),

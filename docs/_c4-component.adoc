@@ -23,7 +23,7 @@ package "Edigen CLI Application" {
   rectangle "**Translator**\n\nOrchestrates the\nparse -> transform ->\ngenerate pipeline" as tr #1168BD
   rectangle "**Parser**\nparser.* (JavaCC)\n\nBuilds the initial AST\nfrom .eds text" as parser #438DD5
   rectangle "**AST Model**\nnodes.*\n\nSpecification, Decoder,\nDisassembler, Rule,\nVariant, Mask, Pattern..." as ast #63BEF2
-  rectangle "**Transformation Passes**\npasses.*\n\n13 in-place Visitor\npasses: validate +\nnormalize the AST" as passes #438DD5
+  rectangle "**Transformation Passes**\npasses.*\n\n14 in-place Visitor\npasses: validate +\nnormalize the AST" as passes #438DD5
   rectangle "**Code Generator**\ngeneration.*\n\nDecoder generator\n+ emitting visitors" as gen #438DD5
   rectangle "**Templating**\nmisc.Template,\nPrettyPrinter\n\nVariable substitution\n+ indentation" as tmplsys #438DD5
 }
@@ -74,7 +74,7 @@ tmplsys --> out : write Java
   links (insertion-ordered), in-place mutation, deep `copy()`, and `dump(...)`.
 
 | Transformation Passes | `net.emustudio.edigen.passes`
-| Thirteen `Visitor` subclasses that validate the specification and rewrite the
+| Fourteen `Visitor` subclasses that validate the specification and rewrite the
   decoder subtree into a decision tree. Detailed in <<Code>>.
 
 | Code Generators | `net.emustudio.edigen.generation`
