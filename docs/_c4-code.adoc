@@ -120,9 +120,9 @@ stop
 | Report rules unreachable from the first declared rule. Skipped when `-iu` is set.
 
 | 4 | `CheckSemantics`
-| Validate remaining semantics: unbounded subrule only at a variant end, no
-  duplicated disassembler value sets (counting each combination of optional
-  values), a format needs a value which is not optional, every disassembler value
+| Validate remaining semantics: unbounded subrule only at a variant end, no two
+  disassembler formats applying to the same set of values (a format applies to
+  sets with all its required values and any of its optional ones), a format needs a value which is not optional, every disassembler value
   must come from a returning rule.
 
 | 5 | `InferPrePatterns`

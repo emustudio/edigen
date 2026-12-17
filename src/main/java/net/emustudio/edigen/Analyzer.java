@@ -188,26 +188,28 @@ final class Analyzer {
             }
         }
 
-        Set<Set<String>> valueSets = new HashSet<>();
+        List<FormatValues> earlier = new ArrayList<>();
         for (Format format : specification.getDisassembler().getChildren(Format.class)) {
-            Set<String> required = new HashSet<>();
-            List<String> optional = new ArrayList<>();
             for (Value value : format.getChildren(Value.class)) {
                 if (!returningRules.contains(value.getName())) {
                     throw new SemanticException("Rule \"" + value.getName() + "\" never"
                             + " returns a value, but is used in the disassembler", value);
                 }
-                (value.isOptional() ? optional : required).add(value.getName());
             }
-            if (required.isEmpty() && !optional.isEmpty()) {
+            FormatValues values = new FormatValues(format);
+            if (values.required.isEmpty() && !values.all.isEmpty()) {
                 throw new SemanticException("Format needs a value which is not optional", format);
             }
-            for (Set<String> valueSet : expandOptional(required, optional)) {
-                if (!valueSets.add(valueSet)) {
-                    throw new SemanticException("Set of values \"" + String.join(", ", new TreeSet<>(valueSet))
+            for (FormatValues other : earlier) {
+                // the smallest set of values both formats could apply to
+                Set<String> common = new TreeSet<>(values.required);
+                common.addAll(other.required);
+                if (values.appliesTo(common) && other.appliesTo(common)) {
+                    throw new SemanticException("Set of values \"" + String.join(", ", common)
                             + "\" is contained in multiple disassembler formats", format);
                 }
             }
+            earlier.add(values);
         }
     }
 
@@ -221,40 +223,23 @@ final class Analyzer {
             throws SemanticException {
         Set<Set<String>> reachable = reachableFieldCombinations(specification.getDecoder());
 
-        // every format's full key set, mapped to the key sets it applies to with or without its optional values
-        Map<Set<String>, Set<Set<String>>> formats = new HashMap<>();
-        for (Format format : specification.getDisassembler().getChildren(Format.class)) {
-            Set<String> required = new HashSet<>();
-            List<String> optional = new ArrayList<>();
-            for (Value value : format.getChildren(Value.class)) {
-                (value.isOptional() ? optional : required).add(value.getName());
-            }
-            Set<Set<String>> keySets = new HashSet<>();
-            for (Set<String> keys : expandOptional(required, optional)) {
-                if (!keys.isEmpty()) {
-                    keySets.add(keys);
-                }
-            }
-            if (!keySets.isEmpty()) {
-                Set<String> allKeys = new HashSet<>(required);
-                allKeys.addAll(optional);
-                formats.computeIfAbsent(allKeys, keys -> new HashSet<>()).addAll(keySets);
-            }
-        }
-
+        List<FormatValues> formats = new ArrayList<>();
         Set<Set<String>> unreachable = new HashSet<>();
-        Set<Set<String>> covered = new HashSet<>();
-        for (Map.Entry<Set<String>, Set<Set<String>>> format : formats.entrySet()) {
-            if (Collections.disjoint(format.getValue(), reachable)) {
-                unreachable.add(format.getKey());
+        for (Format format : specification.getDisassembler().getChildren(Format.class)) {
+            FormatValues values = new FormatValues(format);
+            if (values.all.isEmpty()) {
+                continue;
             }
-            covered.addAll(format.getValue());
+            formats.add(values);
+            if (reachable.stream().noneMatch(values::appliesTo)) {
+                unreachable.add(values.all);
+            }
         }
         if (!unreachable.isEmpty()) {
             throw new SemanticException("Unreachable formats: " + unreachable, specification.getDisassembler());
         }
         String missing = reachable.stream()
-                .filter(keys -> !covered.contains(keys))
+                .filter(keys -> formats.stream().noneMatch(format -> format.appliesTo(keys)))
                 .map(keys -> keys.stream().sorted().collect(Collectors.joining(", ", "[", "]")))
                 .sorted()
                 .collect(Collectors.joining(", "));
@@ -342,20 +327,26 @@ final class Analyzer {
     }
 
     /**
-     * Returns the required values combined with every subset of the optional values.
+     * The values of a disassembler format. The format applies to a set of decoded values that contains all its
+     * required values and no value it does not mention. Optional values are never listed in combinations,
+     * whose count would grow exponentially.
      */
-    private static List<Set<String>> expandOptional(Set<String> required, List<String> optional) {
-        List<Set<String>> result = new ArrayList<>();
-        for (int present = 0; present < 1 << optional.size(); present++) {
-            Set<String> values = new HashSet<>(required);
-            for (int i = 0; i < optional.size(); i++) {
-                if ((present & (1 << i)) != 0) {
-                    values.add(optional.get(i));
-                }
+    private static final class FormatValues {
+        private final Set<String> required = new HashSet<>();
+        private final Set<String> all;
+
+        private FormatValues(Format format) {
+            List<String> optional = new ArrayList<>();
+            for (Value value : format.getChildren(Value.class)) {
+                (value.isOptional() ? optional : required).add(value.getName());
             }
-            result.add(values);
+            all = new HashSet<>(required);
+            all.addAll(optional);
         }
-        return result;
+
+        private boolean appliesTo(Set<String> values) {
+            return values.containsAll(required) && all.containsAll(values);
+        }
     }
 
     /**

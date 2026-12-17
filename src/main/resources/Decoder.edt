@@ -274,19 +274,32 @@ public class %decoder_class% implements Decoder {
         private static final char[] HEX_DIGITS = "0123456789ABCDEF".toCharArray();
 
         /**
-        * An instruction mnemonic format string with associated parameters.
+        * An instruction mnemonic format string with associated parameters. It applies to decoded rule codes
+        * which contain all its required parameters and no rule code it does not mention.
         */
         private static class MnemonicFormat {
             private final String format;
             private final Parameter[] parameters;
+            private final Set<Integer> required = new HashSet<>();
+            private final Set<Integer> all = new HashSet<>();
 
             public MnemonicFormat(String format, Parameter[] parameters) {
                 this.format = format;
                 this.parameters = parameters;
+                for (Parameter parameter : parameters) {
+                    if (!parameter.isOptional()) {
+                        required.add(parameter.getRuleCode());
+                    }
+                    all.add(parameter.getRuleCode());
+                }
             }
 
             public String getFormat() { return format; }
             public Parameter[] getParameters() { return parameters; }
+            boolean hasOptionalParameters() { return !required.equals(all); }
+            boolean appliesTo(Set<Integer> ruleCodes) {
+                return ruleCodes.containsAll(required) && all.containsAll(ruleCodes);
+            }
         }
 
         /**
@@ -337,7 +350,9 @@ public class %decoder_class% implements Decoder {
             BitOperations shiftRight() { return then(Bits::shiftRight); }
         }
 
-        private static final Map<Set<Integer>, MnemonicFormat> formatMap;
+        // formats without optional parameters by their rule codes; formats with them are tried one by one
+        private static final Map<Set<Integer>, MnemonicFormat> formatMap = new HashMap<>();
+        private static final List<MnemonicFormat> optionalFormats = new ArrayList<>();
 
         static {
             String[] formats = {
@@ -348,29 +363,12 @@ public class %decoder_class% implements Decoder {
                 %disasm_parameters%
             };
 
-            formatMap = new HashMap<>();
-
             for (int i = 0; i < formats.length; i++) {
-                List<Set<Integer>> ruleCodeSets = new ArrayList<>();
-                ruleCodeSets.add(new HashSet<>());
-
-                for (Parameter parameter : parameters[i]) {
-                    int count = ruleCodeSets.size();
-                    for (int j = 0; j < count; j++) {
-                        Set<Integer> ruleCodes = ruleCodeSets.get(j);
-                        if (parameter.isOptional()) {
-                            Set<Integer> withParameter = new HashSet<>(ruleCodes);
-                            withParameter.add(parameter.getRuleCode());
-                            ruleCodeSets.add(withParameter);
-                        } else {
-                            ruleCodes.add(parameter.getRuleCode());
-                        }
-                    }
-                }
-
                 MnemonicFormat format = new MnemonicFormat(formats[i], parameters[i]);
-                for (Set<Integer> ruleCodes : ruleCodeSets) {
-                    formatMap.put(ruleCodes, format);
+                if (format.hasOptionalParameters()) {
+                    optionalFormats.add(format);
+                } else {
+                    formatMap.put(format.all, format);
                 }
             }
         }
@@ -384,6 +382,11 @@ public class %decoder_class% implements Decoder {
             }
 
             MnemonicFormat format = formatMap.get(keys);
+            for (int i = 0; format == null && i < optionalFormats.size(); i++) {
+                if (optionalFormats.get(i).appliesTo(keys)) {
+                    format = optionalFormats.get(i);
+                }
+            }
             return format == null ? "N/A" : createMnemonic(strings, bits, format);
         }
 

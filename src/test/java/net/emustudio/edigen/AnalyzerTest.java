@@ -8,6 +8,8 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static net.emustudio.edigen.TestSpecs.*;
 import static org.junit.Assert.*;
@@ -118,6 +120,31 @@ public class AnalyzerTest {
                 "root a;\na = \"x\": 0x1 b(8);\nb = b: b(8);\n%%\n\"%s\" = a [b];\n\"%s %s\" = a b;\n");
     }
 
+    @Test
+    public void testRepeatedOptionalValueDoesNotConflictWithItsOwnFormat() throws Exception {
+        Specification spec = resolve("root a;\na = \"x\": 0x1 b(8) | \"y\": 0x2;\nb = b: b(8);\n%%\n"
+                + "\"%s %X %d\" = a [b] [b];\n");
+        Analyzer.checkSemantics(spec);
+        assertEquals(Set.of(Set.of("a"), Set.of("a", "b")),
+                Analyzer.detectUnreachableFormats(spec, AnalyzerTest::noWarning));
+    }
+
+    @Test
+    public void testFormatsOverlapThroughAnyNumberOfOptionalValues() {
+        assertError("Line 6: Set of values \"a, o1\" is contained in multiple disassembler formats",
+                "root a;\na = \"x\": 0x1 o1(4);\n" + optionalRule(31) + "%%\n"
+                        + "\"%s\" = a" + optionalValues(31) + ";\n\"%s %s\" = a o1;\n");
+    }
+
+    @Test
+    public void testManyOptionalValuesAreCheckedWithoutListingTheirCombinations() throws Exception {
+        Specification spec = resolve("root a;\na = \"x\": 0x1 o1(4) | \"y\": 0x2;\n" + optionalRule(64) + "%%\n"
+                + "\"%s\" = a" + optionalValues(64) + ";\n");
+        Analyzer.checkSemantics(spec);
+        assertEquals(Set.of(Set.of("a"), Set.of("a", "o1")),
+                Analyzer.detectUnreachableFormats(spec, AnalyzerTest::noWarning));
+    }
+
     // DetectUnreachableFormats
 
     @Test
@@ -206,6 +233,18 @@ public class AnalyzerTest {
         Analyzer.detectUnreachableFormats(spec, warnings::add);
         assertEquals(List.of("No disassembly format covers decoded field combinations [a, b], [a, c]. Add matching"
                 + " formats in the disassembler section. Generation will continue."), warnings);
+    }
+
+    /**
+     * Returns one rule named o1 to o{count}.
+     */
+    private static String optionalRule(int count) {
+        return IntStream.rangeClosed(1, count).mapToObj(i -> "o" + i)
+                .collect(Collectors.joining(", ", "", " = \"o\": 0x1;\n"));
+    }
+
+    private static String optionalValues(int count) {
+        return IntStream.rangeClosed(1, count).mapToObj(i -> " [o" + i + "]").collect(Collectors.joining());
     }
 
     private static void noWarning(String message) {

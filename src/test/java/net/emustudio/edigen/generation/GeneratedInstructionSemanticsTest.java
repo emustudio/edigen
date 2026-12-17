@@ -226,6 +226,30 @@ public class GeneratedInstructionSemanticsTest {
     }
 
     @Test
+    public void testFormatWithManyOptionalValuesMatchesWithoutListingCombinations() throws Exception {
+        StringBuilder names = new StringBuilder("o1");
+        StringBuilder values = new StringBuilder();
+        for (int i = 1; i <= 40; i++) {
+            names.append(i > 1 ? ", o" + i : "");
+            values.append(" [o").append(i).append(']');
+        }
+        String spec = "root instruction;\n"
+                + "instruction = \"x \": 0x01 o1(8) | \"y\": 0x02;\n"
+                + names + " = \"o\": 0x0F;\n"
+                + "%%\n"
+                + "\"%s%s\" = instruction" + values + ";\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x01, 0x0F});
+            memory.writeBytes(0x200, new byte[]{0x02});
+            Decoder optionalDecoder = compiled.newDecoder(memory);
+
+            assertEquals("x o", optionalDecoder.decode(0x100).mnemonic());
+            assertEquals("y", optionalDecoder.decode(0x200).mnemonic());
+        }
+    }
+
+    @Test
     public void testDecoderReadsUnalignedThirtyTwoBitOperandAcrossFiveBytes() throws Exception {
         byte[] image = {(byte) 0xF1, 0x23, 0x45, 0x67, (byte) 0x80};
         memory.writeBytes(0x300, image);
