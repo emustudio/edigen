@@ -91,6 +91,20 @@ public class GeneratedInstructionSemanticsTest {
     }
 
     @Test
+    public void testEachFormatValueAppliesOnlyItsOwnStrategies() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = \"pair\": 0x04 imm16(16) disp(8);\n"
+                + "%%\n"
+                + "\"%s %X %X\" = instruction imm16(reverse_bytes) disp(shift_left);\n";
+
+        try (EdigenTestCompiler.Compiled pair = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x04, 0x34, (byte) 0x92, 0x41});
+
+            assertEquals("pair 9234 82", pair.newDecoder(memory).decode(0x100).mnemonic());
+        }
+    }
+
+    @Test
     public void testDecoderReadsUnalignedThirtyTwoBitOperandAcrossFiveBytes() throws Exception {
         byte[] image = {(byte) 0xF1, 0x23, 0x45, 0x67, (byte) 0x80};
         memory.writeBytes(0x300, image);

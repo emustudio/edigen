@@ -327,7 +327,7 @@ void ValueSet(Format format):
     Token ruleName;
     Value value;
     Token strategy;
-    List<String> strategies = new ArrayList<String>();
+    List<String> strategies;
 }
 {
     (
@@ -338,7 +338,7 @@ void ValueSet(Format format):
             format.addChild(value);
         }
         (
-            <L_PAREN>
+            <L_PAREN> { strategies = new ArrayList<String>(); }
             strategy = <ID> { strategies.add(strategy.image); }
             (
               <COMMA>
