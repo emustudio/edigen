@@ -207,6 +207,25 @@ public class GeneratedInstructionSemanticsTest {
     }
 
     @Test
+    public void testPrefixRuleDeclaredAfterInstructionIsSplitFirst() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = prefix(8) instruction | \"nop\": 0x90;\n"
+                + "prefix = seg(8) | \"lock \": 0xF0;\n"
+                + "seg = \"es: \": 0x26;\n"
+                + "%%\n"
+                + "\"%s%s%s\" = [prefix] [seg] instruction;\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x26, (byte) 0x90});
+            memory.writeBytes(0x200, new byte[]{(byte) 0xF0, (byte) 0x90});
+            Decoder prefixDecoder = compiled.newDecoder(memory);
+
+            assertEquals("es: nop", prefixDecoder.decode(0x100).mnemonic());
+            assertEquals("lock nop", prefixDecoder.decode(0x200).mnemonic());
+        }
+    }
+
+    @Test
     public void testDecoderReadsUnalignedThirtyTwoBitOperandAcrossFiveBytes() throws Exception {
         byte[] image = {(byte) 0xF1, 0x23, 0x45, 0x67, (byte) 0x80};
         memory.writeBytes(0x300, image);

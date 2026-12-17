@@ -59,6 +59,23 @@ public class DecisionTreeTest {
                 + "    Pattern: 00000010\n", dump(rule(spec, "i")));
     }
 
+    @Test
+    public void testReferencedRuleIsSplitBeforeItsLeadingConstantsAreRead() throws Exception {
+        String instruction = "i = p(8) i | \"nop\": 0x90;\n";
+        String prefix = "p = s(8) | \"lock\": 0xF0;\ns = \"es\": 0x26;\n";
+        String expected = "Rule: i\n"
+                + "  Variant\n"
+                + "    Subrule: p, length: 8, prePattern: 00100110, rule: p\n"
+                + "    Subrule: i, rule: i\n"
+                + "  Variant\n"
+                + "    Subrule: p, length: 8, prePattern: 11110000, rule: p\n"
+                + "    Subrule: i, rule: i\n"
+                + "  Variant: return \"nop\"\n"
+                + "    Pattern: 10010000\n";
+        assertEquals(expected, dump(rule(inferred(instruction + prefix), "i")));
+        assertEquals(expected, dump(rule(inferred(prefix + instruction), "i")));
+    }
+
     // BuildDecisionTree
 
     @Test

@@ -4,9 +4,7 @@ package net.emustudio.edigen;
 
 import net.emustudio.edigen.nodes.*;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
+import java.util.*;
 
 /**
  * Turns each rule's variants into a decision tree of masks and patterns, one 32-bit unit per level:
@@ -29,29 +27,43 @@ final class DecisionTree {
 
     /**
      * Splits a variant whose fixed-length subrule leaves it overlapping a sibling into one variant per leading
-     * constant of the referenced rule, so the parent mask can tell them apart.
+     * constant of the referenced rule, so the parent mask can tell them apart. Referenced rules are split first,
+     * so their inferred pre-patterns count as leading constants regardless of declaration order.
      */
     static void inferPrePatterns(Specification specification) {
+        Set<Rule> visited = new HashSet<>();
         for (Rule rule : specification.getDecoder().getChildren(Rule.class)) {
-            List<Variant> variants = rule.getChildren(Variant.class);
-            boolean changed = false;
-            for (int i = 0; i < variants.size(); i++) {
-                Variant variant = variants.get(i);
-                if (!overlapsSibling(variant, variants)) {
-                    continue;
-                }
-                List<Variant> split = split(variant);
-                if (split != null) {
-                    variants.remove(i);
-                    variants.addAll(i, split);
-                    changed = true;
-                    i--; // a split variant may have another subrule to lift
-                }
+            inferPrePatterns(rule, visited);
+        }
+    }
+
+    private static void inferPrePatterns(Rule rule, Set<Rule> visited) {
+        if (!visited.add(rule)) {
+            return;
+        }
+        for (Subrule subrule : rule.getDescendants(Subrule.class)) {
+            if (subrule.getRule() != null) {
+                inferPrePatterns(subrule.getRule(), visited);
             }
-            if (changed) {
-                rule.getChildren().forEach(TreeNode::remove);
-                variants.forEach(rule::addChild);
+        }
+        List<Variant> variants = rule.getChildren(Variant.class);
+        boolean changed = false;
+        for (int i = 0; i < variants.size(); i++) {
+            Variant variant = variants.get(i);
+            if (!overlapsSibling(variant, variants)) {
+                continue;
             }
+            List<Variant> split = split(variant);
+            if (split != null) {
+                variants.remove(i);
+                variants.addAll(i, split);
+                changed = true;
+                i--; // a split variant may have another subrule to lift
+            }
+        }
+        if (changed) {
+            rule.getChildren().forEach(TreeNode::remove);
+            variants.forEach(rule::addChild);
         }
     }
 

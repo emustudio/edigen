@@ -207,7 +207,8 @@ instruction = prefix[0x26](8) instruction | prefix[0xF0](8) instruction | "nop":
 ----
 
 Each referenced variant must start with a constant; otherwise the overlap is reported as
-an ambiguity. When a rule repeats in the recursion, the last decoded value is kept.
+an ambiguity. A pre-pattern inferred for the referenced rule counts as its constant,
+whether that rule is declared before or after the rule using it. When a rule repeats in the recursion, the last decoded value is kept.
 
 A subrule without a length is *unbounded* – it consumes all remaining bits. An unbounded
 subrule is only allowed as the last element of a variant.

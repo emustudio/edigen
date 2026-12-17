@@ -128,7 +128,8 @@ stop
 | 5 | `InferPrePatterns`
 | Split a variant that overlaps a sibling because of a subrule without a
   pre-pattern into one variant per leading constant of the referenced rule, used
-  as the pre-pattern.
+  as the pre-pattern. Referenced rules are split first, so declaration order does
+  not matter.
 
 | 6 | `BuildDecisionTree`
 | Concatenate each variant's constants and pre-patterns into one mask and pattern,
