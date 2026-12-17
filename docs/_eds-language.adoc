@@ -181,6 +181,10 @@ The referenced rule need not be defined explicitly: a subrule with an explicit l
 and no matching rule definition acts as an anonymous field that simply captures that many
 bits (for example `immediate(10)` or `data(32)`).
 
+A rule whose variants return nothing only matches bits and adds no key to the result.
+For example, `any = 0 | 1;` lets a variant accept a bit without showing it in the
+disassembler.
+
 A subrule without a length is *unbounded* – it consumes all remaining bits. An unbounded
 subrule is only allowed as the last element of a variant.
 

@@ -38,8 +38,9 @@ import java.util.stream.Collectors;
  *     <li>When one variant contains multiple subrules, their reachable key combinations are combined so that the
  *     resulting format key set contains all decoder keys required by that variant.</li>
  *     <li>Subrules without an associated rule do not contribute a decoder key and do not extend the reachable key set.</li>
- *     <li>A variant that neither returns a decoder key nor reaches any variant that does return one produces no
- *     reachable format key set.</li>
+ *     <li>A variant that neither returns a decoder key nor reaches any variant that does return one produces the
+ *     empty key set, so a subrule which only matches bits does not hide the keys of the variant using it. Empty key
+ *     sets are not reported as reachable formats.</li>
  *     <li>Disassembler formats are compared as unordered sets of decoder keys, so value order in the format does not
  *     matter.</li>
  * </ul>
@@ -113,10 +114,14 @@ public class DetectUnreachableFormatsVisitor extends Visitor {
         } while (changed);
 
         for (Rule rootRule : decoder.getRootRules()) {
-            reachable.addAll(reachableFormatKeysByInvocation.getOrDefault(
+            for (Set<String> keys : reachableFormatKeysByInvocation.getOrDefault(
                     new RuleInvocation(rootRule, rootInvocationName(rootRule)),
                     Set.of()
-            ));
+            )) {
+                if (!keys.isEmpty()) {
+                    reachable.add(keys);
+                }
+            }
         }
     }
 
@@ -228,10 +233,7 @@ public class DetectUnreachableFormatsVisitor extends Visitor {
         List<RuleInvocation> childInvocations = collectReferencedInvocations(variant);
 
         if (childInvocations.isEmpty()) {
-            if (!variant.returns()) {
-                return Set.of();
-            }
-            return Set.of(new HashSet<>(Set.of(invocation.name)));
+            return Set.of(variant.returns() ? Set.of(invocation.name) : Set.of());
         }
 
         Set<Set<String>> combinedReachableFormatKeys = new HashSet<>();

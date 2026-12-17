@@ -105,6 +105,21 @@ public class GeneratedInstructionSemanticsTest {
     }
 
     @Test
+    public void testSubruleWithoutReturnedValueKeepsFormatReachable() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = \"add %X\": 0000 ignored(1) imm(3);\n"
+                + "ignored = 0 | 1;\n"
+                + "%%\n"
+                + "\"%s\" = instruction imm;\n";
+
+        try (EdigenTestCompiler.Compiled add = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x0D});
+
+            assertEquals("add 5", add.newDecoder(memory).decode(0x100).mnemonic());
+        }
+    }
+
+    @Test
     public void testDecoderReadsUnalignedThirtyTwoBitOperandAcrossFiveBytes() throws Exception {
         byte[] image = {(byte) 0xF1, 0x23, 0x45, 0x67, (byte) 0x80};
         memory.writeBytes(0x300, image);

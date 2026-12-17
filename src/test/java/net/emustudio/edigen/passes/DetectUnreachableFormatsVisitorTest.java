@@ -173,6 +173,15 @@ public class DetectUnreachableFormatsVisitorTest {
     }
 
     @Test
+    public void testSubruleWithoutReturningVariantsKeepsParentKeys() throws SemanticException {
+        Rule rb = (Rule) mkRule("B").addChildren(mkVariant(), mkVariant());
+
+        rootRule.addChild(mkVariant("As").addChild(mkSubrule("B").setRule(rb)));
+        decoder.addChildren(rb);
+        runTest(Set.of(Set.of("A")));
+    }
+
+    @Test
     public void testNestedSubrule() throws SemanticException {
         Rule rb = nest(
                 mkRule("B"),
