@@ -274,35 +274,56 @@ public class %decoder_class% implements Decoder {
         private static final char[] HEX_DIGITS = "0123456789ABCDEF".toCharArray();
 
         /**
-        * An instruction mnemonic format string with associated parameters.
+        * An instruction mnemonic format string with associated parameters. It applies to decoded rule codes
+        * which contain all its required parameters and no rule code it does not mention.
         */
         private static class MnemonicFormat {
             private final String format;
             private final Parameter[] parameters;
+            private final Set<Integer> required = new HashSet<>();
+            private final Set<Integer> all = new HashSet<>();
 
             public MnemonicFormat(String format, Parameter[] parameters) {
                 this.format = format;
                 this.parameters = parameters;
+                for (Parameter parameter : parameters) {
+                    if (!parameter.isOptional()) {
+                        required.add(parameter.getRuleCode());
+                    }
+                    all.add(parameter.getRuleCode());
+                }
             }
 
             public String getFormat() { return format; }
             public Parameter[] getParameters() { return parameters; }
+            boolean hasOptionalParameters() { return !required.equals(all); }
+            boolean appliesTo(Set<Integer> ruleCodes) {
+                return ruleCodes.containsAll(required) && all.containsAll(ruleCodes);
+            }
         }
 
         /**
         * A parameter of a format (a rule and a constant-decoding strategy).
+        * An optional parameter may be missing; it is then formatted as an empty string.
         */
         private static class Parameter {
             private final int ruleCode;
             private final BitOperations bitOperations;
+            private final boolean optional;
 
             public Parameter(int ruleCode, BitOperations bitOperations) {
+                this(ruleCode, bitOperations, false);
+            }
+
+            public Parameter(int ruleCode, BitOperations bitOperations, boolean optional) {
                 this.ruleCode = ruleCode;
                 this.bitOperations = bitOperations;
+                this.optional = optional;
             }
 
             public int getRuleCode() { return ruleCode; }
             public BitOperations getBitOperations() { return bitOperations; }
+            public boolean isOptional() { return optional; }
         }
 
         /**
@@ -329,7 +350,9 @@ public class %decoder_class% implements Decoder {
             BitOperations shiftRight() { return then(Bits::shiftRight); }
         }
 
-        private static final Map<Set<Integer>, MnemonicFormat> formatMap;
+        // formats without optional parameters by their rule codes; formats with them are tried one by one
+        private static final Map<Set<Integer>, MnemonicFormat> formatMap = new HashMap<>();
+        private static final List<MnemonicFormat> optionalFormats = new ArrayList<>();
 
         static {
             String[] formats = {
@@ -340,16 +363,13 @@ public class %decoder_class% implements Decoder {
                 %disasm_parameters%
             };
 
-            formatMap = new HashMap<>();
-
             for (int i = 0; i < formats.length; i++) {
-                Set<Integer> ruleCodes = new HashSet<>();
-
-                for (Parameter parameter : parameters[i]) {
-                    ruleCodes.add(parameter.getRuleCode());
+                MnemonicFormat format = new MnemonicFormat(formats[i], parameters[i]);
+                if (format.hasOptionalParameters()) {
+                    optionalFormats.add(format);
+                } else {
+                    formatMap.put(format.all, format);
                 }
-
-                formatMap.put(ruleCodes, new MnemonicFormat(formats[i], parameters[i]));
             }
         }
 
@@ -362,6 +382,11 @@ public class %decoder_class% implements Decoder {
             }
 
             MnemonicFormat format = formatMap.get(keys);
+            for (int i = 0; format == null && i < optionalFormats.size(); i++) {
+                if (optionalFormats.get(i).appliesTo(keys)) {
+                    format = optionalFormats.get(i);
+                }
+            }
             return format == null ? "N/A" : createMnemonic(strings, bits, format);
         }
 
@@ -381,13 +406,17 @@ public class %decoder_class% implements Decoder {
                     break;
                 }
 
+                int ruleCode = parameter.getRuleCode();
+                Bits value = ruleCode < bits.length ? bits[ruleCode] : null;
+                String string = ruleCode < strings.length ? strings[ruleCode] : null;
                 String replaced;
-                Bits value = bits[parameter.getRuleCode()];
                 if (value != null) {
                     value = parameter.getBitOperations().apply(value);
                     replaced = formatValue(mnemonic.charAt(position + 1), value);
+                } else if (string != null) {
+                    replaced = string;
                 } else {
-                    replaced = strings[parameter.getRuleCode()];
+                    replaced = ""; // an optional parameter which was not decoded
                 }
 
                 mnemonic.replace(position, position + 2, replaced);

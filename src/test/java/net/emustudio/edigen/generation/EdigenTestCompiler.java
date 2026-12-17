@@ -2,8 +2,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.edigen.generation;
 
-import net.emustudio.edigen.Translator;
-import net.emustudio.edigen.ConsoleGenerationLog;
+import net.emustudio.edigen.Edigen;
+import net.emustudio.edigen.GenerationLog;
 import net.emustudio.emulib.plugin.cpu.Decoder;
 import net.emustudio.emulib.plugin.memory.MemoryContext;
 
@@ -16,9 +16,7 @@ import java.net.URLClassLoader;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
-
-import static net.emustudio.edigen.Setting.*;
+import java.util.function.Supplier;
 
 /**
  * Test helper that runs the full Edigen pipeline (parse → transform →
@@ -78,11 +76,20 @@ public class EdigenTestCompiler {
         Path specFile = tmpDir.resolve("spec.eds");
         Files.writeString(specFile, spec, Charset.defaultCharset());
 
-        new Translator(Map.of(
-                SPECIFICATION, specFile.toString(),
-                DECODER_NAME, DECODER_FQCN,
-                DECODER_DIRECTORY, packageDir.toString()
-        ), new ConsoleGenerationLog(System.err, false)).translate();
+        new Edigen(new GenerationLog() {
+            @Override
+            public void info(String message) {
+            }
+
+            @Override
+            public void warn(String message) {
+                System.err.println("WARN  " + message);
+            }
+
+            @Override
+            public void debug(Supplier<String> message) {
+            }
+        }).run(new String[]{specFile.toString(), DECODER_FQCN, "-do", packageDir.toString()});
 
         // 2. Compile generated sources
         Path decoderSrc = packageDir.resolve("TestDecoder.java");

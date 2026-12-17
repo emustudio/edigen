@@ -2,121 +2,42 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.edigen.nodes;
 
-import net.emustudio.edigen.SemanticException;
-import net.emustudio.edigen.Visitor;
-
-import java.util.*;
+import java.util.List;
 
 /**
- * The disassembler value node - bound to an instruction decoder rule name.
+ * A disassembler format value referring to a rule.
  */
 public class Value extends TreeNode {
-
     private final String name;
-    private Rule rule;
-    private List<String> strategies = Collections.emptyList();
+    private List<String> strategies = List.of();
+    private boolean optional;
 
-    /**
-     * Constructs the value.
-     *
-     * @param name the rule name
-     */
     public Value(String name) {
         this.name = name;
     }
 
-    /**
-     * Returns the name, as obtained from the input.
-     *
-     * @return the name
-     */
     public String getName() {
         return name;
     }
 
-    /**
-     * Returns the rule associated with this value.
-     *
-     * @return the rule object
-     */
-    public Rule getRule() {
-        return rule;
-    }
-
-    /**
-     * Sets the rule associated with this value.
-     *
-     * @param rule the rule object
-     */
-    public void setRule(Rule rule) {
-        this.rule = rule;
-    }
-
-    /**
-     * Returns the field name which should be generated for this value.
-     *
-     * @return the field name
-     */
-    public String getFieldName() {
-        return rule.getFieldName(name);
-    }
-
-    /**
-     * Returns the constant decoding strategies.
-     *
-     * @return list of strategy names - e.g., "little_endian"
-     */
     public List<String> getStrategies() {
         return strategies;
     }
 
-    /**
-     * Sets the constant decoding strategy.
-     *
-     * @param strategies the strategy name - e.g., "big_endian"
-     */
     public void setStrategies(List<String> strategies) {
         this.strategies = strategies;
     }
 
-    /**
-     * Accepts the visitor.
-     *
-     * @param visitor the visitor object
-     * @throws SemanticException depends on the specific visitor
-     */
-    @Override
-    public void accept(Visitor visitor) throws SemanticException {
-        visitor.visit(this);
+    public boolean isOptional() {
+        return optional;
     }
 
-    /**
-     * Returns a string representation of the object.
-     *
-     * @return the string
-     */
+    public void setOptional(boolean optional) {
+        this.optional = optional;
+    }
+
     @Override
     public String toString() {
-        return "Value: " + name;
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-
-        Value value = (Value) o;
-
-        if (!Objects.equals(name, value.name)) return false;
-        if (!Objects.equals(rule, value.rule)) return false;
-        return Objects.equals(strategies, value.strategies);
-    }
-
-    @Override
-    public TreeNode shallowCopy() {
-        Value cp = new Value(name);
-        cp.setRule(rule);
-        cp.setStrategies(strategies);
-        return cp;
+        return "Value: " + (optional ? "[" + name + "]" : name);
     }
 }

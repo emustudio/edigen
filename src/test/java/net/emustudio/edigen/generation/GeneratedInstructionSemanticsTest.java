@@ -4,6 +4,7 @@ package net.emustudio.edigen.generation;
 
 import net.emustudio.emulib.plugin.cpu.DecodedInstruction;
 import net.emustudio.emulib.plugin.cpu.Decoder;
+import net.emustudio.emulib.plugin.cpu.InvalidInstructionException;
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -88,6 +89,164 @@ public class GeneratedInstructionSemanticsTest {
         memory.writeBytes(0x200, new byte[]{0x02, (byte) 0x81});
 
         assertEquals("shift 2", decoder.decode(0x200).mnemonic());
+    }
+
+    @Test
+    public void testEachFormatValueAppliesOnlyItsOwnStrategies() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = \"pair\": 0x04 imm16(16) disp(8);\n"
+                + "%%\n"
+                + "\"%s %X %X\" = instruction imm16(reverse_bytes) disp(shift_left);\n";
+
+        try (EdigenTestCompiler.Compiled pair = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x04, 0x34, (byte) 0x92, 0x41});
+
+            assertEquals("pair 9234 82", pair.newDecoder(memory).decode(0x100).mnemonic());
+        }
+    }
+
+    @Test
+    public void testSubruleWithoutReturnedValueKeepsFormatReachable() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = \"add %X\": 0000 ignored(1) imm(3);\n"
+                + "ignored = 0 | 1;\n"
+                + "%%\n"
+                + "\"%s\" = instruction imm;\n";
+
+        try (EdigenTestCompiler.Compiled add = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x0D});
+
+            assertEquals("add 5", add.newDecoder(memory).decode(0x100).mnemonic());
+        }
+    }
+
+    @Test
+    public void testImplicitSubruleAcceptsEachOfItsPrePatterns() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = \"plus %X\": 0x01 value[0](8) | \"minus %X\": 0x02 value[1](8);\n"
+                + "%%\n"
+                + "\"%s\" = instruction value;\n";
+
+        try (EdigenTestCompiler.Compiled signed = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x01, 0x05});
+            memory.writeBytes(0x200, new byte[]{0x02, (byte) 0x85});
+            Decoder signedDecoder = signed.newDecoder(memory);
+
+            assertEquals("plus 5", signedDecoder.decode(0x100).mnemonic());
+            assertEquals("minus 85", signedDecoder.decode(0x200).mnemonic());
+        }
+    }
+
+    @Test
+    public void testSubruleTakesLeadingConstantsOfItsRule() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = prefix(8) instruction | \"nop\": 0x90 | \"mov %X\": 0x88 imm(8);\n"
+                + "prefix = \"es: \": 0x26 | \"lock \": 0xF0;\n"
+                + "%%\n"
+                + "\"%s%s\" = prefix instruction;\n"
+                + "\"%s%s\" = prefix instruction imm;\n"
+                + "\"%s\" = instruction;\n"
+                + "\"%s\" = instruction imm;\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x26, (byte) 0x90});
+            memory.writeBytes(0x200, new byte[]{(byte) 0xF0, 0x26, (byte) 0x88, 0x12});
+            memory.writeBytes(0x300, new byte[]{0x27});
+            Decoder prefixDecoder = compiled.newDecoder(memory);
+
+            assertEquals("es: nop", prefixDecoder.decode(0x100).mnemonic());
+            DecodedInstruction mov = prefixDecoder.decode(0x200);
+            assertEquals(4, mov.length());
+            assertEquals("es: mov 12", mov.mnemonic());
+            assertThrows(InvalidInstructionException.class, () -> prefixDecoder.decode(0x300));
+        }
+    }
+
+    @Test
+    public void testOptionalFormatValueIsEmptyWhenNotDecoded() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = prefix(8) instruction | \"nop\": 0x90 | \"mov %X\": 0x88 imm(8);\n"
+                + "prefix = \"es: \": 0x26 | \"lock \": 0xF0;\n"
+                + "%%\n"
+                + "\"%s%s\" = [prefix] instruction;\n"
+                + "\"%s%s\" = [prefix] instruction imm;\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{(byte) 0x90});
+            memory.writeBytes(0x200, new byte[]{0x26, (byte) 0x90});
+            memory.writeBytes(0x300, new byte[]{(byte) 0x88, 0x12});
+            memory.writeBytes(0x400, new byte[]{(byte) 0xF0, 0x26, (byte) 0x88, 0x12});
+            Decoder optionalDecoder = compiled.newDecoder(memory);
+
+            assertEquals("nop", optionalDecoder.decode(0x100).mnemonic());
+            assertEquals("es: nop", optionalDecoder.decode(0x200).mnemonic());
+            assertEquals("mov 12", optionalDecoder.decode(0x300).mnemonic());
+            assertEquals("es: mov 12", optionalDecoder.decode(0x400).mnemonic());
+        }
+    }
+
+    @Test
+    public void testOptionalValueBeyondDecodedKeysIsEmpty() throws Exception {
+        // prefix gets rule code 10, beyond the decoder's initial key capacity
+        String spec = "root instruction;\n"
+                + "instruction = prefix(8) instruction | \"nop\": 0x90 | \"mov %s\": 0x88 r1(8);\n"
+                + "r1, r2, r3, r4, r5, r6, r7, r8 = \"AL\": 0x00 | \"CL\": 0x01;\n"
+                + "prefix = \"es: \": 0x26;\n"
+                + "%%\n"
+                + "\"%s%s\" = [prefix] instruction;\n"
+                + "\"%s%s\" = [prefix] instruction r1;\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{(byte) 0x90});
+            memory.writeBytes(0x200, new byte[]{0x26, (byte) 0x88, 0x01});
+            Decoder optionalDecoder = compiled.newDecoder(memory);
+
+            assertEquals("nop", optionalDecoder.decode(0x100).mnemonic());
+            assertEquals("es: mov CL", optionalDecoder.decode(0x200).mnemonic());
+        }
+    }
+
+    @Test
+    public void testPrefixRuleDeclaredAfterInstructionIsSplitFirst() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction = prefix(8) instruction | \"nop\": 0x90;\n"
+                + "prefix = seg(8) | \"lock \": 0xF0;\n"
+                + "seg = \"es: \": 0x26;\n"
+                + "%%\n"
+                + "\"%s%s%s\" = [prefix] [seg] instruction;\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x26, (byte) 0x90});
+            memory.writeBytes(0x200, new byte[]{(byte) 0xF0, (byte) 0x90});
+            Decoder prefixDecoder = compiled.newDecoder(memory);
+
+            assertEquals("es: nop", prefixDecoder.decode(0x100).mnemonic());
+            assertEquals("lock nop", prefixDecoder.decode(0x200).mnemonic());
+        }
+    }
+
+    @Test
+    public void testFormatWithManyOptionalValuesMatchesWithoutListingCombinations() throws Exception {
+        StringBuilder names = new StringBuilder("o1");
+        StringBuilder values = new StringBuilder();
+        for (int i = 1; i <= 40; i++) {
+            names.append(i > 1 ? ", o" + i : "");
+            values.append(" [o").append(i).append(']');
+        }
+        String spec = "root instruction;\n"
+                + "instruction = \"x \": 0x01 o1(8) | \"y\": 0x02;\n"
+                + names + " = \"o\": 0x0F;\n"
+                + "%%\n"
+                + "\"%s%s\" = instruction" + values + ";\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x01, 0x0F});
+            memory.writeBytes(0x200, new byte[]{0x02});
+            Decoder optionalDecoder = compiled.newDecoder(memory);
+
+            assertEquals("x o", optionalDecoder.decode(0x100).mnemonic());
+            assertEquals("y", optionalDecoder.decode(0x200).mnemonic());
+        }
     }
 
     @Test

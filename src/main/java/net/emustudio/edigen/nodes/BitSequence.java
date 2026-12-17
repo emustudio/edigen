@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2011-2026 Matúš Sulír, Peter Jakubčo
    SPDX-License-Identifier: GPL-3.0-or-later */
-package net.emustudio.edigen.misc;
+package net.emustudio.edigen.nodes;
 
 import java.util.BitSet;
 import java.util.regex.Pattern;
@@ -307,20 +307,6 @@ public class BitSequence {
             result.append(get(i) ? '1' : '0');
 
         return result.toString();
-    }
-
-    /**
-     * Returns this sequence as an array of boolean values.
-     *
-     * @return the boolean array
-     */
-    public boolean[] toBooleanArray() {
-        boolean[] booleanArray = new boolean[length];
-
-        for (int i = 0; i < length; i++)
-            booleanArray[i] = get(i);
-
-        return booleanArray;
     }
 
     /**

@@ -2,216 +2,118 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.edigen.nodes;
 
-import net.emustudio.edigen.SemanticException;
-import net.emustudio.edigen.Visitor;
-
 import java.io.PrintStream;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * A node of an abstract syntax tree (AST).
- *
- * <p>The AST will be transformed using the visitor design pattern.</p>
- *
- * <p>One node can have an unlimited number of children. Insertion order is
- * preserved.</p>
+ * A node of the specification tree. Children keep insertion order and are compared by identity.
  */
 public abstract class TreeNode {
+    private final List<TreeNode> children = new ArrayList<>();
     private TreeNode parent;
-    // NOTE: Since almost all TreeNodes implement equals(), calling e.g. children.remove(this) can fail. Therefore we
-    //       need a key which does not override equals() - so the comparison is the same as using `==`
-    private final Map<String, TreeNode> children = new LinkedHashMap<>();
     private Integer line;
 
-    private final String ID = UUID.randomUUID().toString();
-
-    /**
-     * Returns the parent of this node.
-     *
-     * @return the parent node, or null if this is the root node
-     */
-    public TreeNode getParent() {
-        return parent;
-    }
-
-    /**
-     * Returns the child at given index.
-     * <p>
-     * <em>Note:</em> The average time complexity of this method is O(n).
-     *
-     * @param index the index, starting at 0
-     * @return the child node
-     */
     public TreeNode getChild(int index) {
-        Iterator<TreeNode> iterator = children.values().iterator();
-
-        for (int i = 0; i < index; i++)
-            iterator.next();
-
-        return iterator.next();
+        return children.get(index);
     }
 
     /**
-     * Returns all children of this node.
-     * <p>
-     * A copy of the collection is returned to allow children removal and
-     * insertion during the iteration.
+     * Returns a snapshot of the children, so the tree can be modified while iterating.
      *
-     * @return the iterable collection of all children
+     * @return the children in insertion order
      */
     public List<TreeNode> getChildren() {
-        return new ArrayList<>(children.values());
+        return new ArrayList<>(children);
     }
 
     /**
-     * Returns the number of all direct children of this node.
+     * Returns a snapshot of the children of the given type.
      *
-     * @return the child count
+     * @param type the requested node type
+     * @param <T>  the requested node type
+     * @return the matching children in insertion order
      */
+    public <T extends TreeNode> List<T> getChildren(Class<T> type) {
+        List<T> result = new ArrayList<>();
+        for (TreeNode child : children) {
+            if (type.isInstance(child)) {
+                result.add(type.cast(child));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Returns all descendants of the given type in pre-order.
+     *
+     * @param type the requested node type
+     * @param <T>  the requested node type
+     * @return the matching descendants
+     */
+    public <T extends TreeNode> List<T> getDescendants(Class<T> type) {
+        List<T> result = new ArrayList<>();
+        for (TreeNode child : children) {
+            if (type.isInstance(child)) {
+                result.add(type.cast(child));
+            }
+            result.addAll(child.getDescendants(type));
+        }
+        return result;
+    }
+
     public int childCount() {
         return children.size();
     }
 
     /**
-     * Adds a child to this node, placing it on the end.
+     * Appends the child, detaching it from its previous parent first.
      *
      * @param child the child node
-     * @return this
      */
-    public TreeNode addChild(TreeNode child) {
-        child.parent = this;
-        children.put(child.ID, child);
-        return this;
-    }
-
-    /**
-     * Adds multiple children to this node, placing them on the end.
-     *
-     * @param children the child nodes
-     * @return this
-     */
-    public TreeNode addChildren(TreeNode... children) {
-        Arrays.stream(children).forEach(this::addChild);
-        return this;
-    }
-
-    /**
-     * Adds multiple children from a list to this node, placing them on the end.
-     *
-     * @param children the child nodes
-     * @return this
-     */
-    public TreeNode addChildren(List<TreeNode> children) {
-        children.forEach(this::addChild);
-        return this;
-    }
-
-    /**
-     * Creates a shallow copy of this node (without children).
-     *
-     * @return the shallow copy
-     */
-    public abstract TreeNode shallowCopy();
-
-    /**
-     * Creates a deep copy of this node, including all children.
-     *
-     * @return the deep copy
-     */
-    public TreeNode copy() {
-        TreeNode cp = shallowCopy();
-        for (TreeNode child : children.values()) {
-            cp.addChild(child.copy());
+    public void addChild(TreeNode child) {
+        if (child.parent != null) {
+            child.remove();
         }
-        return cp;
+        child.parent = this;
+        children.add(child);
     }
 
-
     /**
-     * Removes this node from the tree.
-     * <p>
-     * This can be described as "tearing off" the node. The link between this
-     * node and the parent one is removed bilaterally.
+     * Detaches this node from its parent.
      */
     public void remove() {
-        parent.children.remove(ID);
-        this.parent = null;
+        parent.children.removeIf(child -> child == this);
+        parent = null;
     }
 
     /**
-     * Calls the appropriate visitor method.
-     * <p>
-     * Subclasses should override this method in order to support the visitor
-     * design pattern properly.
+     * Returns the source line used in error messages.
      *
-     * @param visitor the visitor object
-     * @throws SemanticException depends on situation
-     */
-    public void accept(Visitor visitor) throws SemanticException {
-        visitor.visit(this);
-    }
-
-    /**
-     * Sequentially calls the {@link #accept(Visitor)} method for all children.
-     *
-     * @param visitor the visitor object
-     * @throws SemanticException depends on situation
-     */
-    public void acceptChildren(Visitor visitor) throws SemanticException {
-        for (TreeNode child : getChildren())
-            child.accept(visitor);
-    }
-
-    /**
-     * Returns the starting line number in the source file from which this node
-     * was generated.
-     *
-     * @return the line number; null if no line was associated with this node
+     * @return the line number, or null if the node was not parsed from the source
      */
     public Integer getLine() {
         return line;
     }
 
-    /**
-     * Sets the starting source line number of this node.
-     * <p>
-     * It is the starting position of one of the tokens from which this tree
-     * node was generated (usually the first one).
-     *
-     * @param line the line number
-     */
     public void setLine(Integer line) {
         this.line = line;
     }
 
     /**
-     * Prints the whole tree recursively.
+     * Prints the subtree, one node per line, indented by depth.
      *
-     * @param outStream the stream to write to
+     * @param output the stream to write to
      */
-    public void dump(PrintStream outStream) {
-        print(outStream, 0);
-        outStream.println("---------------");
+    public void dump(PrintStream output) {
+        print(output, 0);
+        output.println("---------------");
     }
 
-    /**
-     * Prints the tree node recursively.
-     *
-     * @param outStream the stream to write to
-     * @param indent    the indentation level
-     */
-    private void print(PrintStream outStream, int indent) {
-        for (int i = 0; i < indent; i++)
-            outStream.print("  ");
-
-        outStream.println(this);
-
-        for (TreeNode child : getChildren())
-            child.print(outStream, indent + 1);
-    }
-
-    @Override
-    public int hashCode() {
-        return ID.hashCode();
+    private void print(PrintStream output, int indent) {
+        output.println("  ".repeat(indent) + this);
+        for (TreeNode child : children) {
+            child.print(output, indent + 1);
+        }
     }
 }

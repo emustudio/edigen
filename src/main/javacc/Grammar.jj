@@ -8,7 +8,6 @@ options {
 PARSER_BEGIN(Parser)
 package net.emustudio.edigen.parser;
 
-import net.emustudio.edigen.misc.BitSequence;
 import net.emustudio.edigen.nodes.*;
 import java.util.*;
 
@@ -205,7 +204,7 @@ void Return(Variant variant):
 }
 {
     value = <ID>
-        { variant.setReturnSubrule(new Subrule(value.image)); }
+        { variant.setReturnSubrule(new Subrule(value.image, null, null)); }
     | value = <STRING>
         {
             string = value.image.substring(1, value.image.length() - 1);
@@ -231,7 +230,7 @@ void Pattern(Variant variant):
 Subrule Subrule():
 {
     Token name;
-    Pattern prePattern = null;
+    BitSequence prePattern = null;
     Integer length = null;
     Subrule subrule;
 }
@@ -240,17 +239,13 @@ Subrule Subrule():
     ( prePattern = PrePattern() )?
     ( length = SubruleLength() )?
     {
-        if (length == null) {
-            subrule = new Subrule(name.image, prePattern);
-        } else {
-            subrule = new Subrule(name.image, length, prePattern);
-        }
+        subrule = new Subrule(name.image, length, prePattern);
         subrule.setLine(name.beginLine);
         return subrule;
     }
 }
 
-Pattern PrePattern():
+BitSequence PrePattern():
 {
     Pattern pattern;
 }
@@ -258,7 +253,7 @@ Pattern PrePattern():
     <L_BRACE>
     pattern = Constant()
     <R_BRACE>
-    { return pattern; }
+    { return pattern.getBits(); }
 }
 
 Integer SubruleLength():
@@ -324,27 +319,39 @@ Format Format():
 
 void ValueSet(Format format):
 {
-    Token ruleName;
     Value value;
-    Token strategy;
-    List<String> strategies = new ArrayList<String>();
 }
 {
     (
-        ruleName = <ID>
-        {
-            value = new Value(ruleName.image);
-            value.setLine(ruleName.beginLine);
-            format.addChild(value);
-        }
         (
-            <L_PAREN>
-            strategy = <ID> { strategies.add(strategy.image); }
-            (
-              <COMMA>
-              strategy = <ID> { strategies.add(strategy.image); }
-            )*
-            <R_PAREN> { value.setStrategies(strategies); }
-        )?
+            <L_BRACE> value = Value() <R_BRACE> { value.setOptional(true); }
+          | value = Value()
+        )
+        { format.addChild(value); }
     )+
+}
+
+Value Value():
+{
+    Token ruleName;
+    Value value;
+    Token strategy;
+    List<String> strategies;
+}
+{
+    ruleName = <ID>
+    {
+        value = new Value(ruleName.image);
+        value.setLine(ruleName.beginLine);
+    }
+    (
+        <L_PAREN> { strategies = new ArrayList<String>(); }
+        strategy = <ID> { strategies.add(strategy.image); }
+        (
+          <COMMA>
+          strategy = <ID> { strategies.add(strategy.image); }
+        )*
+        <R_PAREN> { value.setStrategies(strategies); }
+    )?
+    { return value; }
 }

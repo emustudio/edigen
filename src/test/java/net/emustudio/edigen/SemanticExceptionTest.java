@@ -7,13 +7,15 @@ import net.emustudio.edigen.nodes.TreeNode;
 import net.emustudio.edigen.nodes.Value;
 import org.junit.Test;
 
+import java.util.List;
+
 import static org.junit.Assert.*;
 
 public class SemanticExceptionTest {
 
     @Test
     public void testExceptionWithMessage() {
-        TreeNode node = new Rule("test");
+        TreeNode node = new Rule(List.of("test"));
         SemanticException exception = new SemanticException("Test error", node);
         
         assertEquals("Test error", exception.getMessage());
@@ -21,7 +23,7 @@ public class SemanticExceptionTest {
 
     @Test
     public void testExceptionWithLineNumber() {
-        TreeNode node = new Rule("test");
+        TreeNode node = new Rule(List.of("test"));
         node.setLine(42);
         
         SemanticException exception = new SemanticException("Test error", node);
@@ -42,7 +44,7 @@ public class SemanticExceptionTest {
 
     @Test
     public void testExceptionIsThrowable() {
-        TreeNode node = new Rule("test");
+        TreeNode node = new Rule(List.of("test"));
         SemanticException exception = new SemanticException("Test", node);
         
         assertTrue(exception instanceof Exception);
@@ -50,7 +52,7 @@ public class SemanticExceptionTest {
 
     @Test
     public void testExceptionFormattingWithLine() {
-        TreeNode node = new Rule("test");
+        TreeNode node = new Rule(List.of("test"));
         node.setLine(10);
         
         SemanticException exception = new SemanticException("Duplicate rule name", node);

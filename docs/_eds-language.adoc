@@ -163,6 +163,7 @@ A *constant* is a hexadecimal (`0xF`) or binary (`01`) literal. Constants are th
 that must match exactly for the variant to be selected; they make the choice between
 variants unambiguous.
 
+[[subrules]]
 === Subrules
 
 A *subrule* is a reference to another rule. Its full form is:
@@ -179,7 +180,35 @@ name [pre-pattern] (length)
 
 The referenced rule need not be defined explicitly: a subrule with an explicit length
 and no matching rule definition acts as an anonymous field that simply captures that many
-bits (for example `immediate(10)` or `data(32)`).
+bits (for example `immediate(10)` or `data(32)`). Each reference checks its own
+pre-pattern, so `disp[0](8)` and `disp[1](8)` capture the same field for positive and
+negative values. All references to one anonymous field must use the same length.
+
+A rule whose variants return nothing only matches bits and adds no key to the result.
+For example, `any = 0 | 1;` lets a variant accept a bit without showing it in the
+disassembler.
+
+When a subrule has a length but no pre-pattern, its bits are not checked by the variant
+using it. If that variant would then overlap another variant of the same rule, Edigen
+uses the leading constants of the referenced rule's variants as pre-patterns, and splits
+the variant into one variant per constant. This lets rules recurse on prefix bytes:
+
+[source,text]
+----
+instruction = prefix(8) instruction | "nop": 0x90 ;
+prefix = "es: ": 0x26 | "lock ": 0xF0 ;
+----
+
+is decoded as if written
+
+[source,text]
+----
+instruction = prefix[0x26](8) instruction | prefix[0xF0](8) instruction | "nop": 0x90 ;
+----
+
+Each referenced variant must start with a constant; otherwise the overlap is reported as
+an ambiguity. A pre-pattern inferred for the referenced rule counts as its constant,
+whether that rule is declared before or after the rule using it. When a rule repeats in the recursion, the last decoded value is kept.
 
 A subrule without a length is *unbounded* – it consumes all remaining bits. An unbounded
 subrule is only allowed as the last element of a variant.
@@ -216,6 +245,20 @@ For the result `{instruction: "sub", dst_reg: "Y", immediate: 3}`, the first for
 `"%s %s, %s" = instruction dst_reg src_reg` does not apply (the result has no `src_reg`),
 but the second `"%s %s, %d" = instruction dst_reg immediate` matches, producing
 `sub Y, 3`.
+
+=== Optional values
+
+A rule name in square brackets is *optional*: the format applies whether the result
+contains it or not. A missing optional value is formatted as an empty string.
+
+[source,text]
+----
+"%s%s" = [prefix] instruction ;
+----
+
+With the rules from the <<subrules,Subrules>> section, this one format renders both `nop` and
+`es: nop`. A format needs at least one value which is not optional, and no two formats
+may apply to the same set of rules.
 
 === Format specifiers
 
@@ -326,7 +369,7 @@ PrePattern    ::= "[" Constant "]" ;
 Constant      ::= HEX_NUMBER | BIN_NUMBER ;
 
 Disassembler  ::= Format+ ;
-Format        ::= STRING "=" Value+ ";" ;
+Format        ::= STRING "=" ( "[" Value "]" | Value )+ ";" ;
 Value         ::= ID ( "(" ID ( "," ID )* ")" )? ;
 
 ID            ::= [A-Za-z_]+ [A-Za-z_0-9]* ;

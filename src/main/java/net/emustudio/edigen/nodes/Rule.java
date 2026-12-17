@@ -2,169 +2,56 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.edigen.nodes;
 
-import net.emustudio.edigen.SemanticException;
-import net.emustudio.edigen.Visitor;
-
-import java.util.*;
+import java.util.List;
 
 /**
- * Instruction decoder rule node.
+ * A decoder rule with one or more names.
  */
 public class Rule extends TreeNode {
-
     private final List<String> names;
-    private boolean isRoot;
     private String rootRuleName;
 
-    /**
-     * Constructs a rule with one or more names.
-     *
-     * @param names the list of all names of this rule
-     */
     public Rule(List<String> names) {
-        this.names = names;
+        this.names = List.copyOf(names);
     }
 
     /**
-     * Constructs a rule with one name.
+     * Returns the name of the constant generated for a rule name.
      *
-     * @param name the name of this rule
+     * @param ruleName the rule name
+     * @return the constant name
      */
-    public Rule(String name) {
-        this.names = Collections.singletonList(name);
-    }
-
-    /**
-     * Returns a list of all names of this rule.
-     *
-     * @return the list of names
-     */
-    public List<String> getNames() {
-        return Collections.unmodifiableList(names);
-    }
-
-    /**
-     * Returns true if this rule has only one name (not a list of names
-     * separated by commas).
-     *
-     * @return true if the rule has only one name, false otherwise
-     */
-    public boolean hasOnlyOneName() {
-        return names.size() == 1;
-    }
-
-    /**
-     * Returns a name of the method which should be generated for this rule.
-     *
-     * @return the method name
-     */
-    public String getMethodName() {
-        return names.get(0);
-    }
-
-    /**
-     * Returns a field name which should be generated for this rule (key).
-     *
-     * @param ruleName the particular rule name (one rule can have multiple
-     *                 names - keys)
-     * @return the name of a constant for the given key
-     */
-    public String getFieldName(String ruleName) {
+    public static String fieldName(String ruleName) {
         return ruleName.toUpperCase();
     }
 
-    /**
-     * Returns a field name of this rule (key). If the rule has more names, return the key of the root rule name.
-     *
-     * @return the name of a constant for the given key
-     */
-    public String getFieldName() {
-        return getFieldName(getRootRuleName());
+    public List<String> getNames() {
+        return names;
     }
 
-    /**
-     * Returns a human-readable label of this rule - a name or a list of names
-     * separated by commas.
-     *
-     * @return the label
-     */
     public String getLabel() {
         return String.join(", ", names);
     }
 
-    /**
-     * Determines if it is a root rule
-     *
-     * @return true if it is a root rule, false otherwise
-     */
     public boolean isRoot() {
-        return isRoot;
+        return rootRuleName != null;
     }
 
     /**
-     * Get root rule name (if this rule is root).
+     * Returns the name under which this rule was declared as root.
      *
-     * @return root rule name if this rule is root; null otherwise
+     * @return the root name, or null if the rule is not a root rule
      */
     public String getRootRuleName() {
         return rootRuleName;
     }
 
-    /**
-     * Sets if this rule is a root rule.
-     *
-     * @param isRoot       true if it is a root rule, false otherwise
-     * @param rootRuleName root rule name used in root rules declaration
-     * @return this
-     */
-    public Rule setRoot(boolean isRoot, String rootRuleName) {
-        if (!names.contains(rootRuleName)) {
-            throw new IllegalArgumentException("Root rule name must be one of rule names!");
-        }
-        this.isRoot = isRoot;
+    public void setRootRuleName(String rootRuleName) {
         this.rootRuleName = rootRuleName;
-        return this;
     }
 
-    /**
-     * Accepts the visitor.
-     *
-     * @param visitor the visitor object
-     * @throws SemanticException depends on the specific visitor
-     */
-    @Override
-    public void accept(Visitor visitor) throws SemanticException {
-        visitor.visit(this);
-    }
-
-    /**
-     * Returns a string representation of the object containing a rule name.
-     *
-     * @return the string
-     */
     @Override
     public String toString() {
         return "Rule: " + getLabel();
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-
-        Rule rule = (Rule) o;
-        return Objects.equals(names, rule.names);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(names);
-    }
-
-    @Override
-    public TreeNode shallowCopy() {
-        Rule cp = new Rule(names);
-        cp.setRoot(isRoot, rootRuleName);
-        return cp;
     }
 }
