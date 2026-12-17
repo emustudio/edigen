@@ -2,204 +2,78 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.edigen.nodes;
 
-import net.emustudio.edigen.SemanticException;
-import net.emustudio.edigen.Visitor;
-
-import java.util.Objects;
-
 /**
- * A subrule is a rule name contained in a variant.
+ * A reference from a variant to a rule, optionally with a length and a pre-pattern.
  */
 public class Subrule extends TreeNode {
-
     private final String name;
-    private Integer start;
     private final Integer length;
-    private final Pattern prePattern;
+    private final BitSequence prePattern;
+    private Integer start;
     private Rule rule;
 
     /**
-     * Constructs the subrule with an unspecified length.
-     * <p>
-     * Can be located only at the end of a variant.
+     * Creates a subrule.
      *
-     * @param name the subrule name
+     * @param name       the referenced rule name
+     * @param length     the length in bits, or null when the subrule ends the variant
+     * @param prePattern the expected leading bits, or null
      */
-    public Subrule(String name) {
-        this(name, null);
-    }
-
-    /**
-     * Constructs the subrule with the specified pre-pattern.
-     * <p>
-     * Can be located only at the end of a variant.
-     *
-     * @param name       the subrule name
-     * @param prePattern the forward pattern information
-     */
-    public Subrule(String name, Pattern prePattern) {
-        this(name, null, prePattern);
-    }
-
-    /**
-     * Constructs the subrule with the specified length and pre-pattern.
-     *
-     * @param name       the subrule name
-     * @param length     the subrule length
-     * @param prePattern the forward pattern information
-     */
-    public Subrule(String name, Integer length, Pattern prePattern) {
+    public Subrule(String name, Integer length, BitSequence prePattern) {
         this.name = name;
         this.length = length;
         this.prePattern = prePattern;
     }
 
-    /**
-     * Returns the subrule name, as obtained from the input.
-     *
-     * @return the subrule name
-     */
     public String getName() {
         return name;
     }
 
+    public Integer getLength() {
+        return length;
+    }
+
+    public BitSequence getPrePattern() {
+        return prePattern;
+    }
+
     /**
-     * Returns the starting offset relative to the variant start.
-     * <p>
-     * The result is null if it is not yet determined.
+     * Returns the bit offset relative to the variant start.
      *
-     * @return the starting offset, in bits
+     * @return the offset, or null before the decision tree is built
      */
     public Integer getStart() {
         return start;
     }
 
-    /**
-     * Sets the starting offset relative to the variant start.
-     *
-     * @param start the starting offset, in bits
-     */
     public void setStart(int start) {
         this.start = start;
     }
 
     /**
-     * Returns the subrule length.
-     * <p>
-     * The result is null for a rule with an unspecified length.
+     * Returns the referenced rule.
      *
-     * @return the length in bits
-     */
-    public Integer getLength() {
-        return length;
-    }
-
-    /**
-     * Returns the rule to which this subrule refers.
-     * <p>
-     * The result is null if the name was not yet resolved or the subrule
-     * does not refer to any rule.
-     *
-     * @return the rule object or null
+     * @return the rule, or null for a returned value field that refers to no rule
      */
     public Rule getRule() {
         return rule;
     }
 
-    /**
-     * Returns the forward pattern information.
-     *
-     * @return the pre-pattern
-     */
-    public Pattern getPrePattern() {
-        return prePattern;
-    }
-
-    /**
-     * Specifies to which rule this subrule refers.
-     * <p>
-     * Used during name resolution.
-     *
-     * @param rule the rule object
-     * @return this
-     */
-    public Subrule setRule(Rule rule) {
+    public void setRule(Rule rule) {
         this.rule = rule;
-        return this;
     }
 
-    /**
-     * Returns the field name which should be generated for this subrule.
-     *
-     * @return the field name
-     */
-    public String getFieldName() {
-        return rule.getFieldName(name);
-    }
-
-    /**
-     * Accepts the visitor.
-     *
-     * @param visitor the visitor object
-     * @throws SemanticException depends on the specific visitor
-     */
-    @Override
-    public void accept(Visitor visitor) throws SemanticException {
-        visitor.visit(this);
-    }
-
-    /**
-     * Returns a string representation of the object containing the rule name
-     * and optionally start and length.
-     *
-     * @return the string
-     */
     @Override
     public String toString() {
-        StringBuilder result = new StringBuilder("Subrule: ");
-
-        result.append(getName());
-
+        StringBuilder result = new StringBuilder("Subrule: ").append(name);
         if (start != null)
             result.append(", start: ").append(start);
-
         if (length != null)
             result.append(", length: ").append(length);
-
         if (prePattern != null)
-            result.append(", prePattern: ").append(prePattern.getBits());
-
+            result.append(", prePattern: ").append(prePattern);
         if (rule != null)
             result.append(", rule: ").append(rule.getLabel());
-
         return result.toString();
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-
-        Subrule subrule = (Subrule) o;
-        return Objects.equals(name, subrule.name) &&
-                Objects.equals(start, subrule.start) &&
-                Objects.equals(length, subrule.length) &&
-                Objects.equals(prePattern, subrule.prePattern) &&
-                Objects.equals(rule, subrule.rule);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(name, start, length, prePattern, rule);
-    }
-
-    @Override
-    public TreeNode shallowCopy() {
-        Subrule cp = new Subrule(name, length, prePattern);
-        cp.setRule(rule);
-        if (start != null) {
-            cp.setStart(start);
-        }
-        return cp;
     }
 }

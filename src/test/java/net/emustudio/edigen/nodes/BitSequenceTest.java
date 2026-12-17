@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2011-2026 Matúš Sulír, Peter Jakubčo
    SPDX-License-Identifier: GPL-3.0-or-later */
-package net.emustudio.edigen.misc;
+package net.emustudio.edigen.nodes;
 
 import org.junit.Test;
 
@@ -17,10 +17,7 @@ public class BitSequenceTest {
     @Test
     public void testFromBinary() {
         String binaryString = "01100";
-        boolean[] expected = {false, true, true, false, false};
-        boolean[] result = BitSequence.fromBinary(binaryString).toBooleanArray();
-
-        assertArrayEquals(expected, result);
+        assertEquals("01100", BitSequence.fromBinary(binaryString).toString());
     }
 
     /**
@@ -29,14 +26,7 @@ public class BitSequenceTest {
     @Test
     public void testFromHexadecimal() {
         String hexString = "7bC";
-        boolean[] expected = {
-                false, true, true, true,
-                true, false, true, true,
-                true, true, false, false
-        };
-        boolean[] result = BitSequence.fromHexadecimal(hexString).toBooleanArray();
-
-        assertArrayEquals(expected, result);
+        assertEquals("011110111100", BitSequence.fromHexadecimal(hexString).toString());
     }
 
     /**
@@ -108,16 +98,12 @@ public class BitSequenceTest {
     public void testAppend() {
         BitSequence bits = new BitSequence();
         bits.append(new BitSequence(2, true));
-        boolean[] expected = {true, true};
-        boolean[] result = bits.toBooleanArray();
-        assertArrayEquals(expected, result);
+        assertEquals("11", bits.toString());
 
         BitSequence appended = new BitSequence(3);
         appended.set(0, true);
         bits.append(appended);
-        expected = new boolean[]{true, true, true, false, false};
-        result = bits.toBooleanArray();
-        assertArrayEquals(expected, result);
+        assertEquals("11100", bits.toString());
     }
 
     /**

@@ -1,9 +1,9 @@
 == Components
 
 Zooming into the *Edigen CLI Application* container reveals the internal components
-and the direction of data flow between them. Each Java package maps onto one
-component; the AST model is the shared data structure that the passes and generators
-operate on.
+and the direction of data flow between them. Each component is one class, except
+the generated parser and the AST model, which have their own packages. The AST model
+is the shared data structure that the phases and the generator operate on.
 
 [plantuml,c4-component,svg]
 ....
@@ -19,26 +19,27 @@ skinparam ArrowColor #4A4A4A
 rectangle "Build / User\n<<External>>" as user #999999
 
 package "Edigen CLI Application" {
-  rectangle "**CLI / UI Layer**\nEdigen, ui.*\n\nArgument parsing,\nhelp, error reporting,\nexit codes" as cli #438DD5
-  rectangle "**Translator**\n\nOrchestrates the\nparse -> transform ->\ngenerate pipeline" as tr #1168BD
+  rectangle "**Edigen**\n\nArgument parsing, help,\nparse -> analyze ->\ngenerate pipeline" as cli #1168BD
   rectangle "**Parser**\nparser.* (JavaCC)\n\nBuilds the initial AST\nfrom .eds text" as parser #438DD5
   rectangle "**AST Model**\nnodes.*\n\nSpecification, Decoder,\nDisassembler, Rule,\nVariant, Mask, Pattern..." as ast #63BEF2
-  rectangle "**Transformation Passes**\npasses.*\n\n14 in-place Visitor\npasses: validate +\nnormalize the AST" as passes #438DD5
-  rectangle "**Code Generator**\ngeneration.*\n\nDecoder generator\n+ emitting visitors" as gen #438DD5
-  rectangle "**Templating**\nmisc.Template,\nPrettyPrinter\n\nVariable substitution\n+ indentation" as tmplsys #438DD5
+  rectangle "**Analyzer**\n\nName resolution and\nsemantic checks" as analyzer #438DD5
+  rectangle "**DecisionTree**\n\nBuilds, checks and\nsimplifies the\ndecision tree" as tree #438DD5
+  rectangle "**DecoderGenerator**\n\nTemplate variables\nfrom the decision tree" as gen #438DD5
+  rectangle "**Template**\n\nVariable substitution" as tmplsys #438DD5
 }
 
 rectangle "Template\nDecoder.edt\n<<Resource>>" as edt #E8F0FE
 rectangle "Generated .java\n<<Output>>" as out #E8F0FE
 
 user --> cli : args
-cli --> tr : configuration (Setting map)
-tr --> parser : parse(.eds)
+cli --> parser : parse(.eds)
 parser --> ast : builds
-tr --> passes : run in fixed order
-passes --> ast : mutate in place
-tr --> gen : generate
-gen --> ast : read (visit)
+cli --> analyzer : run phases
+cli --> tree : run phases
+analyzer --> ast : check, resolve
+tree --> ast : mutate in place
+cli --> gen : generate
+gen --> ast : read
 gen --> tmplsys : fill variables
 tmplsys --> edt : read template
 tmplsys --> out : write Java
@@ -50,49 +51,46 @@ tmplsys --> out : write Java
 
 [cols="1,1,3",options="header"]
 |===
-| Component | Package | Responsibility
+| Component | Location | Responsibility
 
-| CLI / UI Layer | `net.emustudio.edigen`, `net.emustudio.edigen.ui`
-| `Edigen` is the `main()` entry point; it prints messages, maps exceptions to exit
-  codes, and delegates to `Translator`. `ui.CommandLine`, `Argument` and `Help`
-  parse arguments into a `Map<Setting,String>` and render usage. This layer keeps
-  the compiler core independent of the command line.
-
-| Translator | `net.emustudio.edigen.Translator`
-| The application core. Opens the specification, invokes the `Parser`, runs the
-  fixed pass pipeline over the AST, and finally runs the decoder generator. Its
-  `transform(...)` method is the authoritative definition of pass order.
+| Edigen | `net.emustudio.edigen.Edigen`
+| The `main()` entry point and the API used by build plugins
+  (`new Edigen(log).run(args)`). Parses arguments, renders usage, maps exceptions
+  to exit codes, opens the specification, invokes the `Parser`, runs the named
+  phases, and writes the decoder. Its `analyze(...)` method is the authoritative
+  definition of phase order.
 
 | Parser | `net.emustudio.edigen.parser` (generated from `Grammar.jj`)
 | Recognizes decoder and disassembler syntax and constructs AST nodes with source
   line numbers. It deliberately does *not* resolve names or normalize structure –
-  that is the job of the passes.
+  that is the job of the phases.
 
 | AST Model | `net.emustudio.edigen.nodes`
 | The shared tree. `Specification` is the root and always contains a `Decoder` and a
-  `Disassembler` subtree. All nodes extend `TreeNode`, which provides parent/child
-  links (insertion-ordered), in-place mutation, deep `copy()`, and `dump(...)`.
+  `Disassembler` subtree. All nodes extend `TreeNode`, which provides
+  insertion-ordered children, typed child and descendant queries, in-place
+  mutation, and `dump(...)`. `BitSequence` supports the bit-level computations
+  used by the phases.
 
-| Transformation Passes | `net.emustudio.edigen.passes`
-| Fourteen `Visitor` subclasses that validate the specification and rewrite the
-  decoder subtree into a decision tree. Detailed in <<Code>>.
+| Analyzer | `net.emustudio.edigen.Analyzer`
+| Phases that resolve names and roots and validate the specification, including
+  the disassembler format reachability check. Detailed in <<Code>>.
 
-| Code Generators | `net.emustudio.edigen.generation`
-| `DecoderGenerator` extends `Generator`, computes
-  template variables and delegate code fragments to emitting visitors
-  (`GenerateFieldsVisitor`, `GenerateMethodsVisitor`, `GenerateFormatsVisitor`,
-  `GenerateParametersVisitor`).
+| DecisionTree | `net.emustudio.edigen.DecisionTree`
+| Phases that infer pre-patterns and rewrite the decoder subtree into a checked,
+  simplified decision tree. Detailed in <<Code>>.
 
-| Templating | `net.emustudio.edigen.misc`
-| `Template` replaces `%name%` variables (with block-variable indentation support);
-  `PrettyPrinter` indents emitted Java line-by-line; `BitSequence` supports bit-level
-  computations used by the passes.
+| DecoderGenerator | `net.emustudio.edigen.DecoderGenerator`
+| Computes the template variables: fields, one method per rule, the disassembler
+  formats and parameters.
+
+| Template | `net.emustudio.edigen.Template`
+| Replaces `%name%` variables, with block-variable indentation support.
 |===
 
-=== The Visitor mechanism
+=== Phases
 
-Every analysis, validation, transformation and emission step is a subclass of the
-base `Visitor`. The base implementation simply traverses children, so each concrete
-visitor overrides only the node types it cares about. This is the central extension
-mechanism: adding a new pass usually means adding one `Visitor` subclass and slotting
-it into `Translator.transform(...)`, without touching the node classes.
+Each analysis, validation and transformation step is a static method taking the
+`Specification`. The tree is small, so a phase walks it directly through
+`TreeNode.getChildren(Class)` and `getDescendants(Class)`. Adding a phase means
+writing one such method and registering it by name in `Edigen.analyze(...)`.

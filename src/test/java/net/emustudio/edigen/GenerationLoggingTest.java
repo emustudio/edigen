@@ -56,8 +56,8 @@ public class GenerationLoggingTest {
         new Edigen(log).run(fixture.arguments());
 
         assertTrue(log.debug.stream().anyMatch(message -> message.startsWith("Parsed " + fixture.source + " in ")));
-        int started = log.debug.indexOf("Running transformation ResolveNamesVisitor");
-        int completed = indexStartingWith(log.debug, "Completed transformation ResolveNamesVisitor in ");
+        int started = log.debug.indexOf("Running transformation ResolveNames");
+        int completed = indexStartingWith(log.debug, "Completed transformation ResolveNames in ");
         assertTrue(started >= 0);
         assertTrue(completed > started);
         assertTrue(log.debug.contains("Generating example.Decoder using bundled template /Decoder.edt"));
@@ -73,8 +73,8 @@ public class GenerationLoggingTest {
 
         new Edigen(log).run(fixture.arguments("-d"));
 
-        assertTrue(log.debug.stream().anyMatch(message -> message.startsWith("AST after ResolveNamesVisitor:\n")));
-        assertTrue(log.debug.stream().anyMatch(message -> message.startsWith("AST after DetectUnreachableFormatsVisitor:\n")));
+        assertTrue(log.debug.stream().anyMatch(message -> message.startsWith("AST after ResolveNames:\n")));
+        assertTrue(log.debug.stream().anyMatch(message -> message.startsWith("AST after DetectUnreachableFormats:\n")));
         assertArrayEquals(decoder, Files.readAllBytes(fixture.output.resolve("Decoder.java")));
     }
 
@@ -128,13 +128,13 @@ public class GenerationLoggingTest {
         RecordingLog strict = new RecordingLog(true);
         SemanticException failure = assertThrows(SemanticException.class,
                 () -> new Edigen(strict).run(fixture.arguments()));
-        assertTrue(failure.getMessage().contains("Transformation DetectUnusedRulesVisitor failed"));
+        assertTrue(failure.getMessage().contains("Transformation DetectUnusedRules failed"));
         RecordingLog ignored = new RecordingLog(true);
 
         new Edigen(ignored).run(fixture.arguments("-iu"));
 
-        assertFalse(ignored.debug.stream().anyMatch(message -> message.contains("DetectUnusedRulesVisitor")));
-        assertTrue(ignored.debug.contains("Running transformation SemanticCheckVisitor"));
+        assertFalse(ignored.debug.stream().anyMatch(message -> message.contains("DetectUnusedRules")));
+        assertTrue(ignored.debug.contains("Running transformation CheckSemantics"));
         assertTrue(ignored.info.get(ignored.info.size() - 1).startsWith("Generation completed in "));
     }
 
@@ -145,11 +145,11 @@ public class GenerationLoggingTest {
 
         SemanticException failure = assertThrows(SemanticException.class, () -> new Edigen(log).run(fixture.arguments()));
 
-        assertTrue(failure.getMessage().startsWith(fixture.source + ": Transformation ResolveNamesVisitor failed: "));
+        assertTrue(failure.getMessage().startsWith(fixture.source + ": Transformation ResolveNames failed: "));
         assertTrue(failure.getMessage().contains("Line 2"));
         assertTrue(failure.getCause() instanceof SemanticException);
-        assertTrue(log.debug.contains("Running transformation ResolveNamesVisitor"));
-        assertEquals(-1, indexStartingWith(log.debug, "Completed transformation ResolveNamesVisitor"));
+        assertTrue(log.debug.contains("Running transformation ResolveNames"));
+        assertEquals(-1, indexStartingWith(log.debug, "Completed transformation ResolveNames"));
         assertEquals(1, log.info.size());
     }
 
@@ -238,13 +238,13 @@ public class GenerationLoggingTest {
     @Test
     public void consoleFiltersDebugLazilyAndKeepsInvocationsIndependent() {
         ByteArrayOutputStream quietBytes = new ByteArrayOutputStream();
-        ConsoleGenerationLog quiet = new ConsoleGenerationLog(new PrintStream(quietBytes), false);
+        Edigen.ConsoleLog quiet = new Edigen.ConsoleLog(new PrintStream(quietBytes), false);
         quiet.debug(() -> { throw new AssertionError("Disabled debug message was rendered"); });
         quiet.info("completed");
         quiet.warn("missing format");
 
         ByteArrayOutputStream debugBytes = new ByteArrayOutputStream();
-        ConsoleGenerationLog debug = new ConsoleGenerationLog(new PrintStream(debugBytes), true);
+        Edigen.ConsoleLog debug = new Edigen.ConsoleLog(new PrintStream(debugBytes), true);
         debug.debug(() -> "pass detail");
         quiet.debug(() -> { throw new AssertionError("Another invocation enabled quiet logging"); });
 
@@ -257,7 +257,17 @@ public class GenerationLoggingTest {
     public void cliKeepsHelpOnStdoutAndReportsFailuresOnceOnStderr() throws Exception {
         CliResult help = cli();
         assertEquals(0, help.exit);
-        assertTrue(help.stdout.startsWith("Usage:"));
+        assertEquals("Usage:\n"
+                + " java -jar edigen.jar <specification> <decoder> [options...]\n"
+                + "\n"
+                + " <specification> - File containing the description of instructions\n"
+                + " <decoder> - Resulting instruction decoder package + class name\n"
+                + "\n"
+                + "Supported options:\n"
+                + " -d               Enable debug mode\n"
+                + " -iu              Ignore unused rules\n"
+                + " -do <directory>  Write generated decoder file to <directory>\n"
+                + " -dt <template>   Use <template> for decoder instead of the default one\n", help.stdout);
         assertEquals("", help.stderr);
 
         Fixture fixture = fixture(SPEC);
@@ -265,7 +275,7 @@ public class GenerationLoggingTest {
         assertEquals(0, success.exit);
         assertEquals("", success.stdout);
         assertTrue(success.stderr.contains("INFO  Wrote decoder example.Decoder to "));
-        assertTrue(success.stderr.contains("DEBUG AST after ResolveNamesVisitor:"));
+        assertTrue(success.stderr.contains("DEBUG AST after ResolveNames:"));
 
         Files.delete(fixture.source);
         CliResult failure = cli(fixture.arguments());

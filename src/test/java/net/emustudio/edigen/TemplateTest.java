@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2011-2026 Matúš Sulír, Peter Jakubčo
    SPDX-License-Identifier: GPL-3.0-or-later */
-package net.emustudio.edigen.misc;
+package net.emustudio.edigen;
 
 import org.junit.Test;
 

@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2011-2026 Matúš Sulír, Peter Jakubčo
    SPDX-License-Identifier: GPL-3.0-or-later */
-package net.emustudio.edigen.misc;
+package net.emustudio.edigen;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
  *
  * <p>Unset variables found in the template are left unmodified.</p>
  */
-public class Template {
+final class Template {
 
     private static final String VARIABLE_NAME = "([A-Za-z_]\\w*)";
     private static final Pattern VARIABLE_NAME_PATTERN = Pattern.compile(VARIABLE_NAME);
@@ -48,7 +48,7 @@ public class Template {
      * @param template the input template
      * @param output   the writer to write the result to
      */
-    public Template(BufferedReader template, BufferedWriter output) {
+    Template(BufferedReader template, BufferedWriter output) {
         this.template = template;
         this.output = output;
     }
@@ -61,7 +61,7 @@ public class Template {
      * @param value the variable value
      * @throws IllegalArgumentException if the variable name is invalid
      */
-    public void setVariable(String name, String value) {
+    void setVariable(String name, String value) {
         if (VARIABLE_NAME_PATTERN.matcher(name).matches())
             variables.put(name, value);
         else
@@ -73,7 +73,7 @@ public class Template {
      *
      * @throws IOException if an exception occurs during writing
      */
-    public void write() throws IOException {
+    void write() throws IOException {
         String line;
 
         while ((line = template.readLine()) != null) {

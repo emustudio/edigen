@@ -18,9 +18,10 @@ skinparam classAttributeIconSize 0
 hide empty members
 
 abstract class TreeNode {
-  +accept(Visitor)
   +addChild(TreeNode)
-  +copy() : TreeNode
+  +getChildren(Class) : List
+  +getDescendants(Class) : List
+  +remove()
   +dump(PrintStream)
 }
 
@@ -75,10 +76,11 @@ Format "1" *-- "*" Value
 
 === Transformation pipeline
 
-`Translator.transform(...)` runs the following visitors in a fixed order. Early
-passes resolve meaning and validate intent; middle passes normalize variants into
-bit-test nodes; later passes compact the tree and remove invalid or useless
-branches. When `IGNORE_UNUSED_RULES` is set, step 3 is replaced by a no-op visitor.
+`Edigen` runs the following named phases in a fixed order. `Analyzer` holds the
+phases that resolve meaning and validate intent; `DecisionTree` holds the phases
+that turn variants into bit-test nodes and compact the result. When `-iu` is set,
+`DetectUnusedRules` is skipped. Each phase name appears in debug output and in the
+"Transformation _name_ failed" diagnostic.
 
 [plantuml,c4-code-pipeline,svg]
 ....
@@ -89,85 +91,64 @@ skinparam activityBorderColor #2E4E7E
 skinparam activityBackgroundColor #E8F0FE
 
 start
-:ResolveNamesVisitor;
-:DetectRootRulesVisitor;
-:DetectUnusedRulesVisitor;
-:SemanticCheckVisitor;
-:InferPrePatternsVisitor;
-:MergePatternsVisitor;
-:SortVisitor;
-:SplitVisitor;
-:PushDownVariantsVisitor;
-:GroupVisitor;
-:DetectAmbiguousVisitor;
-:NarrowMasksVisitor;
-:RemoveUnreachablePatternsVisitor;
-:DetectUnreachableFormatsVisitor;
+:ResolveNames;
+:DetectRootRules;
+:DetectUnusedRules;
+:CheckSemantics;
+:InferPrePatterns;
+:BuildDecisionTree;
+:DetectAmbiguity;
+:SimplifyDecisionTree;
+:DetectUnreachableFormats;
 stop
 @enduml
 ....
 
 [cols="1,2,4",options="header"]
 |===
-| # | Pass | Purpose
+| # | Phase | Purpose
 
-| 1 | `ResolveNamesVisitor`
+| 1 | `ResolveNames`
 | Resolve subrule references to rules, resolve returned subrules, and synthesize
   implicit rules for typed subrules with no explicit definition.
 
-| 2 | `DetectRootRulesVisitor`
+| 2 | `DetectRootRules`
 | Bind declared root-rule names to `Rule` objects, preserve declaration order, and
   reject undefined or duplicated roots.
 
-| 3 | `DetectUnusedRulesVisitor`
-| Reachability analysis from the roots; unreachable rules are errors unless `-iu`
-  is set.
+| 3 | `DetectUnusedRules`
+| Report rules unreachable from the first declared rule. Skipped when `-iu` is set.
 
-| 4 | `SemanticCheckVisitor`
+| 4 | `CheckSemantics`
 | Validate remaining semantics: unbounded subrule only at a variant end, no
   duplicated disassembler value sets (counting each combination of optional
   values), a format needs a value which is not optional, every disassembler value
   must come from a returning rule.
 
-| 5 | `InferPrePatternsVisitor`
+| 5 | `InferPrePatterns`
 | Split a variant that overlaps a sibling because of a subrule without a
   pre-pattern into one variant per leading constant of the referenced rule, used
   as the pre-pattern.
 
-| 6 | `MergePatternsVisitor`
-| First major rewrite: concatenate each variant's constants into one `Mask` + one
-  `Pattern` and compute subrule bit offsets.
+| 6 | `BuildDecisionTree`
+| Concatenate each variant's constants and pre-patterns into one mask and pattern,
+  record subrule bit offsets, and insert the variants, shortest mask first, into a
+  trie of 32-bit `Mask`/`Pattern` levels. Variants with equal leading bits share
+  decision nodes; long instructions become a vertical chain of levels.
 
-| 7 | `SortVisitor`
-| Order variants by mask length so decoding never reads beyond the current
-  instruction.
+| 7 | `DetectAmbiguity`
+| Reject two top-level masks whose patterns match the same input, and patterns
+  leading to more than one variant or mask (non-mutating check).
 
-| 8 | `SplitVisitor`
-| Split masks/patterns longer than the decoder unit size (32 bits) into a vertical
-  chain, enabling long / variable-length instructions.
+| 8 | `SimplifyDecisionTree`
+| Keep one child mask on the main path and nest the rest under a synthetic empty
+  `Pattern` that models the "try next mask" default branch; then drop the pattern
+  level under zero-only masks, whose comparison is always true.
 
-| 9 | `PushDownVariantsVisitor`
-| Push variants to the leaves so the tree becomes a real decision tree: internal
-  nodes test bits, leaves commit to a variant.
-
-| 10 | `GroupVisitor`
-| Merge sibling masks/patterns with identical bit sequences so shared prefixes
-  collapse into common decision nodes.
-
-| 11 | `DetectAmbiguousVisitor`
-| On the grouped tree, detect variant and path ambiguity (non-mutating check).
-
-| 12 | `NarrowMasksVisitor`
-| Keep one child mask on the main path; move the rest under a synthetic empty
-  `Pattern` that models the "try next mask" default branch.
-
-| 13 | `RemoveUnreachablePatternsVisitor`
-| Drop pattern layers under zero-only masks (their comparison is always true).
-
-| 14 | `DetectUnreachableFormatsVisitor`
+| 9 | `DetectUnreachableFormats`
 | Compute reachable decoder-key sets and compare with disassembler value sets;
-  report unreachable formats as errors and missing formats as information. A
-  format with optional values is reachable when any combination of them is.
+  report unreachable formats as errors and missing formats as warnings. A format
+  with optional values is reachable when any combination of them is.
 |===
 
 .Resulting decoder subtree shape
@@ -182,12 +163,12 @@ Decoder
             Variant
 ----
 
-This is exactly the shape `GenerateMethodsVisitor` expects, which is why the
-generators themselves stay small.
+This is exactly the shape `DecoderGenerator` expects, which is why the generator
+itself stays small.
 
 === Generation and templating
 
-The generators map the normalized tree onto Java control flow:
+The generator maps the normalized tree onto Java control flow:
 
 [cols="1,3",options="header"]
 |===
@@ -201,6 +182,6 @@ The generators map the normalized tree onto Java control flow:
 |===
 
 `DecoderGenerator` fills `%decoder_package%`, `%decoder_class%`, `%root_rule%`,
-`%decoder_fields%`, `%decoder_methods%`, `%disasm_formats%` and `%disasm_parameters%`.
-`Template` substitutes these variables, and `PrettyPrinter` supplies indentation,
+`%decoder_fields%`, `%decoder_methods%`, `%disasm_formats%` and `%disasm_parameters%`,
+indenting the emitted Java itself. `Template` substitutes these variables,
 producing one Java source file.

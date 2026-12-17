@@ -26,9 +26,9 @@ from https://github.com/emustudio/emuLib[emuLib].
 
 The core architectural idea is a *pipeline*: Edigen never emits code directly from
 the parser. It first builds a generic abstract syntax tree (AST), then rewrites
-that AST in place through a fixed sequence of visitor passes until it has a shape
-that is trivial to render as Java. Only then do the generators walk the normalized
-tree and fill text templates.
+that AST in place through a fixed sequence of phases until it has a shape that is
+trivial to render as Java. Only then does the generator walk the normalized tree
+and fill the text template.
 
 .End-to-end pipeline
 [source,text]
@@ -36,8 +36,8 @@ tree and fill text templates.
 .eds specification
     -> JavaCC parser (Grammar.jj)
     -> AST (Specification)
-    -> semantic + structural visitor passes
-    -> generator visitors
+    -> analysis and decision-tree phases
+    -> decoder generator
     -> template expansion (Decoder.edt)
     -> generated Java decoder
 ----
@@ -74,16 +74,16 @@ include::_c4-code.adoc[]
 
 Edigen does not build a separate intermediate representation for every compiler
 phase. Instead, the original AST is progressively rewritten toward a
-code-generation-friendly shape. The benefits are that passes reuse the same node
-types and tree utilities, and that the generator visitors stay simple because the
-hard structural work is already done. The trade-off is that *pass ordering is part
-of the architecture* and must not be changed casually.
+code-generation-friendly shape. The benefits are that phases reuse the same node
+types and tree utilities, and that the generator stays simple because the hard
+structural work is already done. The trade-off is that *phase ordering is part of
+the architecture* and must not be changed casually.
 
 === Extension points
 
 The architecture supports a custom decoder template through the `-dt` option.
 
-Because the generators produce template variables rather than final files directly,
+Because the generator produces template variables rather than final files directly,
 template replacement is a first-class way to customize the emitted runtime while
 keeping the AST pipeline unchanged.
 
@@ -91,21 +91,21 @@ keeping the AST pipeline unchanged.
 
 Generation reports the input specification, each successfully closed output file,
 and total elapsed time. Warnings describe nonfatal findings and how to address them.
-Failures retain their original diagnostic and cause, with specification, pass,
+Failures retain their original diagnostic and cause, with specification, phase,
 template, or output context; the CLI or build plugin reports the failure once.
 CLI logging and diagnostics use standard error, while help uses standard output.
 
-`GenerationLog` is supplied to `Edigen` and `Translator` per invocation. Its console,
+`GenerationLog` is supplied to `Edigen` per invocation. Its console,
 Gradle, and Maven adapters own presentation and debug filtering without changing
 global logging configuration. Debug messages are supplied lazily and must be evaluated
-synchronously or discarded. Build-plugin debug logging exposes parsing, pass names
+synchronously or discarded. Build-plugin debug logging exposes parsing, phase names
 and timings, and template selection without rendering AST dumps.
 
-The explicit debug mode (`-d`) also dumps the AST after every pass. The console and
+The explicit debug mode (`-d`) also dumps the AST after every phase. The console and
 build-plugin adapters make these requested messages visible even when host debug
-logging is disabled. Every dump identifies its completed pass. Since
+logging is disabled. Every dump identifies its completed phase. Since
 most of the real compiler logic lives in the transformation pipeline, inspecting the
-post-pass tree is usually the fastest way to reason about unexpected generated output.
+post-phase tree is usually the fastest way to reason about unexpected generated output.
 
 [[unified-instruction-design]]
 [[the-eds-language]]
