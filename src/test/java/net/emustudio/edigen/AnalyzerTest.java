@@ -71,6 +71,12 @@ public class AnalyzerTest {
     }
 
     @Test
+    public void testRootNameMayPrecedeOtherNamesOfItsRule() throws Exception {
+        Specification spec = resolve("root a;\na, b = \"x\": 0x1;\n%%\n\"%s\" = a;\n");
+        assertEquals("a", rule(spec, "a").getRootRuleName());
+    }
+
+    @Test
     public void testDetectRootRulesErrors() {
         assertError("Root rules were not defined: [q, r]", "root a, q, r;\na = \"x\": 0x1;\n%%\n\"%s\" = a;\n");
         assertError("Line 2: The rule was declared as root more than once (with another name)",

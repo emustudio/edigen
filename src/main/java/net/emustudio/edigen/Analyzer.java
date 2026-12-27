@@ -120,11 +120,11 @@ final class Analyzer {
         Map<String, Rule> rootsByName = new HashMap<>();
         for (Rule rule : decoder.getChildren(Rule.class)) {
             for (String name : rule.getNames()) {
-                if (rule.isRoot()) {
-                    throw new SemanticException("The rule was declared as root more than once (with another name)",
-                            rule);
-                }
                 if (undefined.remove(name)) {
+                    if (rule.isRoot()) {
+                        throw new SemanticException("The rule was declared as root more than once (with another name)",
+                                rule);
+                    }
                     rule.setRootRuleName(name);
                     rootsByName.put(name, rule);
                 }
