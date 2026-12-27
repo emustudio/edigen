@@ -117,7 +117,7 @@ stop
   reject undefined or duplicated roots.
 
 | 3 | `DetectUnusedRules`
-| Report rules unreachable from the first declared rule. Skipped when `-iu` is set.
+| Report rules that no root rule reaches. Skipped when `-iu` is set.
 
 | 4 | `CheckSemantics`
 | Validate remaining semantics: unbounded subrule only at a variant end, no two

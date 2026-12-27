@@ -93,16 +93,17 @@ public class AnalyzerTest {
     }
 
     @Test
-    public void testRulesUsedFromFirstRuleOrRootsAreNotUnused() throws Exception {
-        Analyzer.detectUnusedRules(resolve(
-                "root a, d;\na = \"x\": 0x1 b(8);\nb = \"y\": 0x2 c(4);\nc = \"z\": 0x3;\nd = \"w\": 0x4;\n%%\n\"%s\" = a;\n"));
+    public void testRulesReachableFromAnyRootRuleAreNotUnused() throws Exception {
+        Analyzer.detectUnusedRules(resolve("root a, d;\na = \"x\": 0x1 b(8);\nb = \"y\": 0x2 c(4);\nc = \"z\": 0x3;\n"
+                + "d = \"w\": 0x4 e(8);\ne = \"v\": 0x5 e(8) | \"u\": 0x6;\n%%\n\"%s\" = a;\n"));
     }
 
     @Test
-    public void testOnlyRulesReachableFromFirstRuleAreTraversed() throws Exception {
-        // b is first, so c (used only by b) counts as used
-        Analyzer.detectUnusedRules(resolve(
-                "root a;\nb = \"y\": 0x2 c(8);\na = \"x\": 0x1;\nc = \"z\": 0x3;\n%%\n\"%s\" = a;\n"));
+    public void testFirstRuleIsUnusedWhenNoRootRuleReachesIt() throws Exception {
+        Specification spec = resolve(
+                "root a;\nb = \"y\": 0x2 c(8);\na = \"x\": 0x1;\nc = \"z\": 0x3;\n%%\n\"%s\" = a;\n");
+        SemanticException ex = assertThrows(SemanticException.class, () -> Analyzer.detectUnusedRules(spec));
+        assertEquals("Line 2: Unused rule detected: \"b\"", ex.getMessage());
     }
 
     // CheckSemantics

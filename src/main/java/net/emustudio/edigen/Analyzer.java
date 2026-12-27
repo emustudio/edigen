@@ -137,14 +137,15 @@ final class Analyzer {
     }
 
     /**
-     * Fails on the first rule that is neither a root rule nor reachable from the first declared rule.
+     * Fails on the first rule that is not reachable from any root rule.
      */
     static void detectUnusedRules(Specification specification) throws SemanticException {
         Decoder decoder = specification.getDecoder();
-        List<Rule> rules = decoder.getChildren(Rule.class);
-        Set<Rule> used = new HashSet<>(decoder.getRootRules());
-        markUsed(rules.get(0), used);
-        for (Rule rule : rules) {
+        Set<Rule> used = new HashSet<>();
+        for (Rule rootRule : decoder.getRootRules()) {
+            markUsed(rootRule, used);
+        }
+        for (Rule rule : decoder.getChildren(Rule.class)) {
             if (!used.contains(rule)) {
                 throw new SemanticException("Unused rule detected: \"" + rule.getLabel() + '"', rule);
             }
@@ -152,9 +153,11 @@ final class Analyzer {
     }
 
     private static void markUsed(Rule rule, Set<Rule> used) {
-        used.add(rule);
+        if (!used.add(rule)) {
+            return;
+        }
         for (Subrule subrule : rule.getDescendants(Subrule.class)) {
-            if (subrule.getRule() != null && !used.contains(subrule.getRule())) {
+            if (subrule.getRule() != null) {
                 markUsed(subrule.getRule(), used);
             }
         }
