@@ -62,7 +62,8 @@ app --> dec : writes
   formats separated by `%%`.
 
 | Generated Decoder | Data store (output file)
-| `Decoder.java`, written to the configured output directory (`-do`).
+| `Decoder.java`, written in UTF-8 to the configured output directory (`-do`). Compile it
+  with `-encoding UTF-8` if the specification contains non-ASCII characters.
 |===
 
 === Command-line contract

@@ -3,6 +3,7 @@
 package net.emustudio.edigen.nodes;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * A decoder rule with one or more names.
@@ -22,7 +23,7 @@ public class Rule extends TreeNode {
      * @return the constant name
      */
     public static String fieldName(String ruleName) {
-        return ruleName.toUpperCase();
+        return ruleName.toUpperCase(Locale.ROOT);
     }
 
     public List<String> getNames() {

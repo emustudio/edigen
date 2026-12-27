@@ -88,7 +88,7 @@ public class Edigen {
     private Specification parse(Path source) throws IOException, ParseException {
         long start = System.nanoTime();
         Specification specification;
-        try (BufferedReader input = new BufferedReader(new FileReader(source.toFile()))) {
+        try (BufferedReader input = new BufferedReader(new FileReader(source.toFile(), UTF_8))) {
             specification = new Parser(input).parse();
         } catch (IOException ex) {
             throw new IOException("Cannot read specification " + source + ": " + ex.getMessage(), ex);
@@ -154,7 +154,7 @@ public class Edigen {
 
         BufferedReader templateReader = openTemplate(options.template);
         try (BufferedReader input = templateReader;
-             BufferedWriter writer = new BufferedWriter(new FileWriter(output.toFile()))) {
+             BufferedWriter writer = new BufferedWriter(new FileWriter(output.toFile(), UTF_8))) {
             Template template = new Template(input, writer);
             DecoderGenerator.fill(template, specification, packageName, className);
             template.write();

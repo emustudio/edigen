@@ -43,8 +43,15 @@ final class DecoderGenerator {
     }
 
     private static String invocation(Rule rule, String start, String name) {
-        String field = rule.getNames().size() == 1 ? "" : ", " + Rule.fieldName(name);
+        String field = takesField(rule) ? ", " + Rule.fieldName(name) : "";
         return rule.getNames().get(0) + "(" + start + field + ")";
+    }
+
+    /**
+     * Checks whether the method of a rule needs to know the name it was called by, to store the returned value under it.
+     */
+    private static boolean takesField(Rule rule) {
+        return rule.getNames().size() > 1 && rule.returns();
     }
 
     private static String startExpression(int offset) {
@@ -101,7 +108,7 @@ final class DecoderGenerator {
             lastUnitRead = null;
             ruleToTry = rule.isRoot() ? rootRulesLeft.poll() : null;
             line("private void " + rule.getNames().get(0) + "(int start"
-                    + (rule.getNames().size() == 1 ? "" : ", int rule") + ") throws InvalidInstructionException {");
+                    + (takesField(rule) ? ", int rule" : "") + ") throws InvalidInstructionException {");
             children(rule);
             line("}");
             line("");
