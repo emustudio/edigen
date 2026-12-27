@@ -38,7 +38,7 @@ final class Analyzer {
             }
         }
 
-        Map<Rule, Integer> implicitLengths = new IdentityHashMap<>();
+        Map<String, Integer> implicitLengths = new HashMap<>();
         for (Rule rule : declared) {
             for (Variant variant : rule.getChildren(Variant.class)) {
                 resolveVariant(variant, rules, implicitLengths, decoder);
@@ -55,51 +55,60 @@ final class Analyzer {
         }
     }
 
-    private static void resolveVariant(Variant variant, Map<String, Rule> rules, Map<Rule, Integer> implicitLengths,
+    private static void resolveVariant(Variant variant, Map<String, Rule> rules, Map<String, Integer> implicitLengths,
                                        Decoder decoder) throws SemanticException {
-        String returned = variant.getReturnSubrule() == null ? null : variant.getReturnSubrule().getName();
-        Subrule found = null;
+        String returnedName = variant.getReturnSubrule() == null ? null : variant.getReturnSubrule().getName();
+        Subrule returned = null;
         for (Subrule subrule : variant.getChildren(Subrule.class)) {
-            Integer length = subrule.getLength();
-            if (length != null && subrule.getName().equals(returned)) {
-                if (found != null) {
-                    throw new SemanticException("Subrule \"" + returned
-                            + "\" is present multiple times in a variant which returns it", subrule);
-                }
-                found = subrule;
-                continue;
-            }
-            Rule rule = rules.get(subrule.getName());
-            if (rule == null && length == null) {
-                throw new SemanticException("Subrule \"" + subrule.getName() + "\" refers to a nonexistent rule",
-                        subrule);
-            }
-            if (rule == null) {
-                // Pre-patterns stay with each reference: the parent mask checks them, and one implicit rule serves all references.
-                rule = new Rule(List.of(subrule.getName()));
-                Variant implicit = new Variant();
-                Subrule bits = new Subrule("arg", length, null);
-                implicit.addChild(bits);
-                implicit.setReturnSubrule(bits);
-                rule.addChild(implicit);
-                rules.put(subrule.getName(), rule);
-                implicitLengths.put(rule, length);
-                decoder.addChild(rule);
+            if (subrule.getLength() == null || !subrule.getName().equals(returnedName)) {
+                subrule.setRule(resolveRule(subrule, rules, implicitLengths, decoder));
+            } else if (returned == null) {
+                returned = subrule;
             } else {
-                Integer implicitLength = implicitLengths.get(rule);
-                if (implicitLength != null && length != null && !implicitLength.equals(length)) {
-                    throw new SemanticException("Implicit subrule \"" + subrule.getName() + "\" is used with lengths "
-                            + implicitLength + " and " + length, subrule);
-                }
+                throw new SemanticException("Subrule \"" + returnedName
+                        + "\" is present multiple times in a variant which returns it", subrule);
             }
-            subrule.setRule(rule);
         }
-        if (returned != null) {
-            if (found == null) {
-                throw new SemanticException("Variant returns nonexistent subrule \"" + returned + '"', variant);
+        if (returnedName != null) {
+            if (returned == null) {
+                throw new SemanticException("Variant returns nonexistent subrule \"" + returnedName + '"', variant);
             }
-            variant.setReturnSubrule(found);
+            variant.setReturnSubrule(returned);
         }
+    }
+
+    private static Rule resolveRule(Subrule subrule, Map<String, Rule> rules, Map<String, Integer> implicitLengths,
+                                    Decoder decoder) throws SemanticException {
+        String name = subrule.getName();
+        Integer length = subrule.getLength();
+        Rule rule = rules.get(name);
+        if (rule == null) {
+            if (length == null) {
+                throw new SemanticException("Subrule \"" + name + "\" refers to a nonexistent rule", subrule);
+            }
+            rule = implicitRule(name, length);
+            rules.put(name, rule);
+            implicitLengths.put(name, length);
+            decoder.addChild(rule);
+        } else if (length != null && !length.equals(implicitLengths.getOrDefault(name, length))) {
+            throw new SemanticException("Implicit subrule \"" + name + "\" is used with lengths "
+                    + implicitLengths.get(name) + " and " + length, subrule);
+        }
+        return rule;
+    }
+
+    /**
+     * Creates a rule returning its bits. Pre-patterns stay with each reference: the parent mask checks them, and one
+     * implicit rule serves all references.
+     */
+    private static Rule implicitRule(String name, int length) {
+        Subrule bits = new Subrule("arg", length, null);
+        Variant variant = new Variant();
+        variant.addChild(bits);
+        variant.setReturnSubrule(bits);
+        Rule rule = new Rule(List.of(name));
+        rule.addChild(variant);
+        return rule;
     }
 
     /**
@@ -109,28 +118,22 @@ final class Analyzer {
         Decoder decoder = specification.getDecoder();
         Set<String> undefined = new LinkedHashSet<>(decoder.getRootRuleNames());
         Map<String, Rule> rootsByName = new HashMap<>();
-        Set<String> rootNames = new HashSet<>();
         for (Rule rule : decoder.getChildren(Rule.class)) {
             for (String name : rule.getNames()) {
-                if (rootNames.contains(name)) {
+                if (rule.isRoot()) {
                     throw new SemanticException("The rule was declared as root more than once (with another name)",
                             rule);
                 }
                 if (undefined.remove(name)) {
                     rule.setRootRuleName(name);
                     rootsByName.put(name, rule);
-                    rootNames.addAll(rule.getNames());
                 }
             }
         }
         if (!undefined.isEmpty()) {
             throw new SemanticException("Root rules were not defined: " + undefined, decoder);
         }
-        List<Rule> rootRules = new ArrayList<>();
-        for (String name : decoder.getRootRuleNames()) {
-            rootRules.add(rootsByName.get(name));
-        }
-        decoder.setRootRules(rootRules);
+        decoder.setRootRules(decoder.getRootRuleNames().stream().map(rootsByName::get).collect(Collectors.toList()));
     }
 
     /**
@@ -139,55 +142,39 @@ final class Analyzer {
     static void detectUnusedRules(Specification specification) throws SemanticException {
         Decoder decoder = specification.getDecoder();
         List<Rule> rules = decoder.getChildren(Rule.class);
-        Set<String> used = new HashSet<>(decoder.getRootRuleNames());
+        Set<Rule> used = new HashSet<>(decoder.getRootRules());
         markUsed(rules.get(0), used);
         for (Rule rule : rules) {
-            if (isUnused(rule, used)) {
+            if (!used.contains(rule)) {
                 throw new SemanticException("Unused rule detected: \"" + rule.getLabel() + '"', rule);
             }
         }
     }
 
-    private static void markUsed(Rule rule, Set<String> used) {
-        used.addAll(rule.getNames());
-        for (Variant variant : rule.getChildren(Variant.class)) {
-            for (Subrule subrule : variant.getChildren(Subrule.class)) {
-                if (subrule.getRule() != null && isUnused(subrule.getRule(), used)) {
-                    markUsed(subrule.getRule(), used);
-                }
+    private static void markUsed(Rule rule, Set<Rule> used) {
+        used.add(rule);
+        for (Subrule subrule : rule.getDescendants(Subrule.class)) {
+            if (subrule.getRule() != null && !used.contains(subrule.getRule())) {
+                markUsed(subrule.getRule(), used);
             }
         }
-    }
-
-    private static boolean isUnused(Rule rule, Set<String> used) {
-        return Collections.disjoint(rule.getNames(), used);
     }
 
     /**
      * Checks subrule lengths, disassembler values, and that no two formats accept the same set of values.
      */
     static void checkSemantics(Specification specification) throws SemanticException {
-        Set<String> returningRules = new HashSet<>();
-        for (Rule rule : specification.getDecoder().getChildren(Rule.class)) {
-            boolean returns = false;
+        List<Rule> rules = specification.getDecoder().getChildren(Rule.class);
+        for (Rule rule : rules) {
             for (Variant variant : rule.getChildren(Variant.class)) {
-                returns |= variant.returns();
-                Subrule unbounded = null;
-                for (TreeNode child : variant.getChildren()) {
-                    if (unbounded != null) {
-                        throw new SemanticException("Subrule \"" + unbounded.getName() + "\" does not have"
-                                + " a specified length and is not contained at the variant end", unbounded);
-                    }
-                    if (child instanceof Subrule && ((Subrule) child).getLength() == null) {
-                        unbounded = (Subrule) child;
-                    }
-                }
-            }
-            if (returns) {
-                returningRules.addAll(rule.getNames());
+                checkSubruleLengths(variant);
             }
         }
 
+        Set<String> returningRules = rules.stream()
+                .filter(Rule::returns)
+                .flatMap(rule -> rule.getNames().stream())
+                .collect(Collectors.toSet());
         List<FormatValues> earlier = new ArrayList<>();
         for (Format format : specification.getDisassembler().getChildren(Format.class)) {
             for (Value value : format.getChildren(Value.class)) {
@@ -197,19 +184,33 @@ final class Analyzer {
                 }
             }
             FormatValues values = new FormatValues(format);
-            if (values.required.isEmpty() && !values.all.isEmpty()) {
+            if (values.required.isEmpty()) {
                 throw new SemanticException("Format needs a value which is not optional", format);
             }
             for (FormatValues other : earlier) {
-                // the smallest set of values both formats could apply to
-                Set<String> common = new TreeSet<>(values.required);
-                common.addAll(other.required);
-                if (values.appliesTo(common) && other.appliesTo(common)) {
-                    throw new SemanticException("Set of values \"" + String.join(", ", common)
-                            + "\" is contained in multiple disassembler formats", format);
-                }
+                checkConflict(format, values, other);
             }
             earlier.add(values);
+        }
+    }
+
+    private static void checkSubruleLengths(Variant variant) throws SemanticException {
+        List<TreeNode> children = variant.getChildren();
+        for (TreeNode child : children.subList(0, children.size() - 1)) {
+            if (child instanceof Subrule && ((Subrule) child).getLength() == null) {
+                throw new SemanticException("Subrule \"" + ((Subrule) child).getName() + "\" does not have"
+                        + " a specified length and is not contained at the variant end", child);
+            }
+        }
+    }
+
+    private static void checkConflict(Format format, FormatValues values, FormatValues other)
+            throws SemanticException {
+        Set<String> smallestCommon = new TreeSet<>(values.required);
+        smallestCommon.addAll(other.required);
+        if (values.appliesTo(smallestCommon) && other.appliesTo(smallestCommon)) {
+            throw new SemanticException("Set of values \"" + String.join(", ", smallestCommon)
+                    + "\" is contained in multiple disassembler formats", format);
         }
     }
 
@@ -227,9 +228,6 @@ final class Analyzer {
         Set<Set<String>> unreachable = new HashSet<>();
         for (Format format : specification.getDisassembler().getChildren(Format.class)) {
             FormatValues values = new FormatValues(format);
-            if (values.all.isEmpty()) {
-                continue;
-            }
             formats.add(values);
             if (reachable.stream().noneMatch(values::appliesTo)) {
                 unreachable.add(values.all);
@@ -372,7 +370,7 @@ final class Analyzer {
 
         @Override
         public int hashCode() {
-            return 31 * System.identityHashCode(rule) + name.hashCode();
+            return Objects.hash(rule, name);
         }
     }
 }

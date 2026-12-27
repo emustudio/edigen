@@ -88,7 +88,8 @@ the architecture* and must not be changed casually.
 
 === Extension points
 
-The architecture supports a custom decoder template through the `-dt` option.
+The architecture supports a custom decoder template through the `-dt` option. <<Code>> lists the
+variables and the members a template must provide.
 
 Because the generator produces template variables rather than final files directly,
 template replacement is a first-class way to customize the emitted runtime while

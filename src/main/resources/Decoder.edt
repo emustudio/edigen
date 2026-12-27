@@ -16,57 +16,33 @@ import java.util.function.UnaryOperator;
  */
 public class %decoder_class% implements Decoder {
     private static final int CACHE_CAPACITY = 256;
-    private static final int INITIAL_BUFFER_SIZE = 8;
-    private static final long UNSIGNED_INT_MASK = 0xFFFFFFFFL;
 
-    // A rule key can carry the original string returned by a named variant.
-    private static final byte HAS_STRING = 2;
+    %decoder_fields%
 
-    // A rule key can carry raw operand bits returned by a subrule.
-    private static final byte HAS_BITS = 4;
+    private static final MnemonicFormat[] formats = {
+        %disasm_formats%
+    };
 
-    // Keep the default footprint small; sparse or high rule codes grow on demand.
-    private static final int INITIAL_KEY_CAPACITY = 8;
-
-
-    private byte[] instructionBytes = new byte[INITIAL_BUFFER_SIZE];
     private final MemoryContext<? extends Number> memory;
 
-    private int memoryPosition;
-    private int loadedInstructionBytes;
-    private int unit;
-    private int bitsRead;
-
-    private byte[] keyStates = new byte[INITIAL_KEY_CAPACITY];
-    private String[] strings = new String[INITIAL_KEY_CAPACITY];
-    private int[] bitValues = new int[INITIAL_KEY_CAPACITY];
-    private int[] bitLengths = new int[INITIAL_KEY_CAPACITY];
-
-    private int keyCount;
-
-    private static final class Cached {
-        final byte[] opcode;
-        final DecodedInstruction instruction;
-        Cached(byte[] opcode, DecodedInstruction instruction) {
-            this.opcode = opcode;
-            this.instruction = instruction;
-        }
-    }
-
-    /**
-     * LRU cache of decoded instructions keyed by memory position.
-     * Evicts least-recently-used entries when capacity is exceeded.
-     */
-    private final Map<Integer, Cached> cache = new LinkedHashMap<Integer, Cached>(
-            CACHE_CAPACITY + 1, 0.75f, true
-    ) {
+    // Least recently used instructions are evicted first.
+    private final Map<Integer, DecodedInstruction> cache = new LinkedHashMap<>(CACHE_CAPACITY + 1, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<Integer, Cached> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<Integer, DecodedInstruction> eldest) {
             return size() > CACHE_CAPACITY;
         }
     };
 
-    %decoder_fields%
+    // Searching all formats is slow, so the result is remembered for each combination of rule codes.
+    private final Map<Set<Integer>, MnemonicFormat> formatsByKeys = new HashMap<>();
+
+    // State of the instruction being decoded. Values are strings or bits returned by rules, by rule codes.
+    private final Map<Integer, Object> values = new HashMap<>();
+    private byte[] instructionBytes = new byte[8];
+    private int loadedBytes;
+    private int memoryPosition;
+    private int bitsRead;
+    private int unit;
 
     /**
      * The constructor.
@@ -80,10 +56,8 @@ public class %decoder_class% implements Decoder {
 
     /**
      * Decodes an instruction. Memory is read with {@link MemoryContext#peek(int)}, so decoding has no side effects.
-     * Results are cached by memory position. On cache hit the raw
-     * instruction bytes are re-read and compared with the stored
-     * ones so that self-modifying code is detected automatically
-     * without any external listener or manual invalidation.
+     * Results are cached by memory position. A cached instruction is returned only if the memory still contains
+     * its bytes, so self-modifying code needs no invalidation.
      * @param memoryPosition the address of the start of the instruction
      * @return the decoded instruction object
      * @throws InvalidInstructionException when decoding is not successful
@@ -92,305 +66,176 @@ public class %decoder_class% implements Decoder {
     @Override
     public synchronized DecodedInstruction decode(int memoryPosition) throws InvalidInstructionException {
         this.memoryPosition = memoryPosition;
-        this.loadedInstructionBytes = 0;
+        loadedBytes = 0;
 
-        Cached entry = cache.get(memoryPosition);
-        if (entry != null) {
-            byte[] cachedBytes = entry.opcode;
-            loadInstructionBytes(cachedBytes.length);
-            if (Arrays.equals(cachedBytes, 0, cachedBytes.length, instructionBytes, 0, cachedBytes.length)) {
-                return entry.instruction;
+        DecodedInstruction cached = cache.get(memoryPosition);
+        if (cached != null) {
+            byte[] opcode = cached.getOpcode();
+            loadBytes(opcode.length);
+            if (Arrays.equals(opcode, 0, opcode.length, instructionBytes, 0, opcode.length)) {
+                return cached;
             }
         }
 
-        reset();
+        bitsRead = 0;
+        values.clear();
         %root_rule%;
 
-        int length = Math.max(1, (bitsRead + 7) >>> 3);
-        byte[] opcode = Arrays.copyOf(instructionBytes, length);
-
-        Bits[] bits = new Bits[keyStates.length];
-        for (int key = 0; key < keyStates.length; key++) {
-            if ((keyStates[key] & HAS_BITS) != 0) bits[key] = new Bits(bitValues[key], bitLengths[key]);
-        }
-        DecodedInstruction instruction = new DecodedInstruction(memoryPosition, length,
-                Rendering.mnemonic(keyCount, strings, bits), opcode);
-
-        cache.put(memoryPosition, new Cached(opcode, instruction));
+        byte[] opcode = bytesRead();
+        DecodedInstruction instruction = new DecodedInstruction(memoryPosition, opcode.length, mnemonic(), opcode);
+        cache.put(memoryPosition, instruction);
         return instruction;
     }
 
+    private String mnemonic() {
+        MnemonicFormat format = formatsByKeys.get(values.keySet());
+        if (format == null) {
+            format = findFormat(values.keySet());
+            formatsByKeys.put(Set.copyOf(values.keySet()), format);
+        }
+        return format.render(values);
+    }
+
+    private static MnemonicFormat findFormat(Set<Integer> keys) {
+        for (MnemonicFormat format : formats) {
+            if (format.appliesTo(keys)) {
+                return format;
+            }
+        }
+        return new MnemonicFormat("N/A");
+    }
+
     private InvalidInstructionException invalidInstruction() {
-        byte[] opcode = Arrays.copyOf(instructionBytes, Math.max(1, (bitsRead + 7) >>> 3));
-        return new InvalidInstructionException("Unknown instruction " + Numbers.formatHexDigits(opcode));
-    }
-
-    private void ensureInstructionCapacity(int requiredBytes) {
-        if (instructionBytes.length >= requiredBytes) {
-            return;
-        }
-
-        int newLength = instructionBytes.length;
-        while (newLength < requiredBytes) {
-            newLength <<= 1;
-        }
-        instructionBytes = Arrays.copyOf(instructionBytes, newLength);
-    }
-
-    private void loadInstructionBytes(int count) {
-        ensureInstructionCapacity(count);
-        for (int i = loadedInstructionBytes; i < count; i++) {
-            instructionBytes[i] = memory.peek(memoryPosition + i).byteValue();
-        }
-        loadedInstructionBytes = Math.max(loadedInstructionBytes, count);
+        return new InvalidInstructionException("Unknown instruction " + Numbers.formatHexDigits(bytesRead()));
     }
 
     /**
-     * Reads an arbitrary number of bits of the current instruction.
-     * Bits are read in little endian
+     * Returns the instruction bytes which contain all bits read so far.
+     */
+    private byte[] bytesRead() {
+        return Arrays.copyOf(instructionBytes, (bitsRead + 7) >>> 3);
+    }
+
+    private void loadBytes(int count) {
+        if (count > instructionBytes.length) {
+            instructionBytes = Arrays.copyOf(instructionBytes, count);
+        }
+        for (; loadedBytes < count; loadedBytes++) {
+            instructionBytes[loadedBytes] = memory.peek(memoryPosition + loadedBytes).byteValue();
+        }
+    }
+
+    /**
+     * Reads bits of the current instruction. The first bit is the most significant bit of the first byte.
      *
      * @param start the number of bits from the start of the current instruction
-     * @param length the number of bits to read
-     * @return the bytes read
+     * @param length the number of bits to read, from 1 to 32
+     * @return the bits, aligned to the right
      */
     private int readBits(int start, int length) {
-        if (length == 0) {
-            return 0;
-        }
-
         int end = start + length;
-        if (bitsRead < end) {
-            bitsRead = end;
-        }
-        loadInstructionBytes((end + 7) >>> 3);
-
-        int startByte = start >>> 3;
         int endByte = (end + 7) >>> 3;
+        bitsRead = Math.max(bitsRead, end);
+        loadBytes(endByte);
+
         long value = 0;
-
-        for (int i = startByte; i < endByte; i++) {
-            value = (value << 8) | (instructionBytes[i] & 0xFFL);
+        for (int i = start >>> 3; i < endByte; i++) {
+            value = (value << 8) | (instructionBytes[i] & 0xFF);
         }
-
-        int shift = ((endByte - startByte) << 3) - (start & 0x7) - length;
-        long mask = (length == 32) ? UNSIGNED_INT_MASK : ((1L << length) - 1L);
-        return (int) ((value >>> shift) & mask);
+        int unusedBits = (endByte << 3) - end;
+        return (int) ((value >>> unusedBits) & ((1L << length) - 1));
     }
 
     /**
-     * Resets the decoder state for a new instruction.
-     */
-    private void reset() {
-        bitsRead = 0;
-        keyStates = new byte[INITIAL_KEY_CAPACITY];
-        strings = new String[INITIAL_KEY_CAPACITY];
-        bitValues = new int[INITIAL_KEY_CAPACITY];
-        bitLengths = new int[INITIAL_KEY_CAPACITY];
-        keyCount = 0;
-    }
-
-    /**
-     * Adds instruction: string-returning variant
-     *
-     * @param key      the key (rule code)
-     * @param string   the string which the recognized variant returned
-     */
-    private void addInstruction(int key, String string) {
-        prepareKey(key);
-        keyStates[key] |= HAS_STRING;
-        strings[key] = string;
-    }
-
-    /**
-     * Adds instruction: subrule-returning variant
+     * Stores a string returned by a rule, unless the rule has already returned bits.
      *
      * @param key    the rule code
-     * @param bits   the bit sequence in little-endian, padded to whole bytes
-     * @param length bit length (in bits)
+     * @param string the string which the recognized variant returned
+     */
+    private void addInstruction(int key, String string) {
+        if (!(values.get(key) instanceof Bits)) {
+            values.put(key, string);
+        }
+    }
+
+    /**
+     * Stores bits returned by a rule.
+     *
+     * @param key    the rule code
+     * @param bits   the bits, aligned to the right
+     * @param length the number of bits
      */
     private void addInstruction(int key, int bits, int length) {
-        prepareKey(key);
-        keyStates[key] |= HAS_BITS;
-        bitValues[key] = bits;
-        bitLengths[key] = length;
-    }
-
-    private void prepareKey(int key) {
-        ensureKeyCapacity(key);
-        if (keyStates[key] == 0) {
-            keyCount++;
-        }
-    }
-
-    private void ensureKeyCapacity(int key) {
-        if (key < keyStates.length) {
-            return;
-        }
-
-        int newLength = keyStates.length;
-        while (newLength <= key) {
-            newLength <<= 1;
-        }
-
-        keyStates = Arrays.copyOf(keyStates, newLength);
-        strings = Arrays.copyOf(strings, newLength);
-        bitValues = Arrays.copyOf(bitValues, newLength);
-        bitLengths = Arrays.copyOf(bitLengths, newLength);
+        values.put(key, new Bits(bits, length));
     }
 
     %decoder_methods%
 
-    private static final class Rendering {
-        /**
-        * An instruction mnemonic format string with associated parameters. It applies to decoded rule codes
-        * which contain all its required parameters and no rule code it does not mention.
-        */
-        private static class MnemonicFormat {
-            private final String format;
-            private final Parameter[] parameters;
-            private final Set<Integer> required = new HashSet<>();
-            private final Set<Integer> all = new HashSet<>();
+    /**
+     * An instruction mnemonic format string with its parameters. It applies to decoded rule codes which contain all its
+     * required parameters and no rule code it does not mention.
+     */
+    private static final class MnemonicFormat {
+        private final String format;
+        private final Parameter[] parameters;
+        private final Set<Integer> required = new HashSet<>();
+        private final Set<Integer> all = new HashSet<>();
 
-            public MnemonicFormat(String format, Parameter[] parameters) {
-                this.format = format;
-                this.parameters = parameters;
-                for (Parameter parameter : parameters) {
-                    if (!parameter.isOptional()) {
-                        required.add(parameter.getRuleCode());
-                    }
-                    all.add(parameter.getRuleCode());
-                }
-            }
-
-            public String getFormat() { return format; }
-            public Parameter[] getParameters() { return parameters; }
-            boolean hasOptionalParameters() { return !required.equals(all); }
-            boolean appliesTo(Set<Integer> ruleCodes) {
-                return ruleCodes.containsAll(required) && all.containsAll(ruleCodes);
-            }
-        }
-
-        /**
-        * A parameter of a format (a rule and a constant-decoding strategy).
-        * An optional parameter may be missing; it is then formatted as an empty string.
-        */
-        private static class Parameter {
-            private final int ruleCode;
-            private final BitOperations bitOperations;
-            private final boolean optional;
-
-            public Parameter(int ruleCode, BitOperations bitOperations) {
-                this(ruleCode, bitOperations, false);
-            }
-
-            public Parameter(int ruleCode, BitOperations bitOperations, boolean optional) {
-                this.ruleCode = ruleCode;
-                this.bitOperations = bitOperations;
-                this.optional = optional;
-            }
-
-            public int getRuleCode() { return ruleCode; }
-            public BitOperations getBitOperations() { return bitOperations; }
-            public boolean isOptional() { return optional; }
-        }
-
-        /**
-        * An ordered pipeline of {@link Bits} transformations applied to a decoded parameter.
-        */
-        private static final class BitOperations {
-            private final List<UnaryOperator<Bits>> operations = new ArrayList<>();
-
-            static BitOperations builder() { return new BitOperations(); }
-
-            Bits apply(Bits bits) {
-                Bits result = bits;
-                for (UnaryOperator<Bits> operation : operations) {
-                    result = operation.apply(result);
-                }
-                return result;
-            }
-
-            private BitOperations then(UnaryOperator<Bits> operation) { operations.add(operation); return this; }
-            BitOperations reverseBytes() { return then(Bits::reverseBytes); }
-            BitOperations reverseBits() { return then(Bits::reverseBits); }
-            BitOperations absolute() { return then(Bits::absolute); }
-            BitOperations shiftLeft() { return then(Bits::shiftLeft); }
-            BitOperations shiftRight() { return then(Bits::shiftRight); }
-        }
-
-        // formats without optional parameters by their rule codes; formats with them are tried one by one
-        private static final Map<Set<Integer>, MnemonicFormat> formatMap = new HashMap<>();
-        private static final List<MnemonicFormat> optionalFormats = new ArrayList<>();
-
-        static {
-            String[] formats = {
-              %disasm_formats%
-            };
-
-            Parameter[][] parameters = {
-                %disasm_parameters%
-            };
-
-            for (int i = 0; i < formats.length; i++) {
-                MnemonicFormat format = new MnemonicFormat(formats[i], parameters[i]);
-                if (format.hasOptionalParameters()) {
-                    optionalFormats.add(format);
-                } else {
-                    formatMap.put(format.all, format);
+        MnemonicFormat(String format, Parameter... parameters) {
+            this.format = format;
+            this.parameters = parameters;
+            for (Parameter parameter : parameters) {
+                all.add(parameter.key);
+                if (!parameter.optional) {
+                    required.add(parameter.key);
                 }
             }
         }
 
-        static String mnemonic(int keyCount, String[] strings, Bits[] bits) {
-            Set<Integer> keys = new HashSet<>(Math.max(1, keyCount));
-            for (int ruleCode = 0; ruleCode < strings.length && keys.size() < keyCount; ruleCode++) {
-                if (strings[ruleCode] != null || bits[ruleCode] != null) {
-                    keys.add(ruleCode);
-                }
-            }
-
-            MnemonicFormat format = formatMap.get(keys);
-            for (int i = 0; format == null && i < optionalFormats.size(); i++) {
-                if (optionalFormats.get(i).appliesTo(keys)) {
-                    format = optionalFormats.get(i);
-                }
-            }
-            return format == null ? "N/A" : createMnemonic(strings, bits, format);
+        boolean appliesTo(Set<Integer> keys) {
+            return all.containsAll(keys) && keys.containsAll(required);
         }
 
-        /**
-         * Returns the instruction mnemonic.
-         * @param instruction the decoded instruction
-         * @param format the formatting string + rule codes
-         * @return the instruction mnemonic
-         */
-        private static String createMnemonic(String[] strings, Bits[] bits, MnemonicFormat format) {
-            StringBuilder mnemonic = new StringBuilder(format.getFormat());
+        String render(Map<Integer, Object> values) {
+            StringBuilder mnemonic = new StringBuilder(format);
             int position = 0;
-
-            for (Parameter parameter : format.getParameters()) {
+            for (Parameter parameter : parameters) {
+                // Stay at the replaced text: a string returned by a rule can contain the next specifier.
                 position = mnemonic.indexOf("%", position);
-                if (position == -1 || position == mnemonic.length()) {
+                if (position == -1) {
                     break;
                 }
-
-                int ruleCode = parameter.getRuleCode();
-                Bits value = ruleCode < bits.length ? bits[ruleCode] : null;
-                String string = ruleCode < strings.length ? strings[ruleCode] : null;
-                String replaced;
-                if (value != null) {
-                    value = parameter.getBitOperations().apply(value);
-                    replaced = Numbers.formatOperand(mnemonic.charAt(position + 1), value);
-                } else if (string != null) {
-                    replaced = string;
-                } else {
-                    replaced = ""; // an optional parameter which was not decoded
-                }
-
-                mnemonic.replace(position, position + 2, replaced);
+                Object value = values.getOrDefault(parameter.key, "");
+                String text = value instanceof Bits
+                        ? Numbers.formatOperand(mnemonic.charAt(position + 1), parameter.transform((Bits) value))
+                        : (String) value;
+                mnemonic.replace(position, position + 2, text);
             }
-
             return mnemonic.toString();
+        }
+    }
+
+    /**
+     * A parameter of a format: a rule code and operations applied to its bits before formatting.
+     * An optional parameter may be missing; it is then formatted as an empty string.
+     */
+    private static final class Parameter {
+        private final int key;
+        private final boolean optional;
+        private final UnaryOperator<Bits>[] operations;
+
+        @SafeVarargs
+        Parameter(int key, boolean optional, UnaryOperator<Bits>... operations) {
+            this.key = key;
+            this.optional = optional;
+            this.operations = operations;
+        }
+
+        Bits transform(Bits bits) {
+            for (UnaryOperator<Bits> operation : operations) {
+                bits = operation.apply(bits);
+            }
+            return bits;
         }
     }
 }

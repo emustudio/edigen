@@ -11,41 +11,27 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * A simple templating system.
+ * A text template with variables written as <code>%name%</code>.
  *
- * <p>The user supplies a template as a text and a set of variables with their
- * values. In the template, a variable is identified by a percent sign followed
- * by its name. The template system replaces the variables by their values. Each
- * variable can be either block or inline.</p>
- *
- * <p>A line contains a <em>block variable</em> if it consists only of
- * whitespace characters and the variable itself. During the replacement, each
- * line of the block variable value is prepended with the whitespace string same
- * as that located before the variable name. This allows inserting the source
- * code with the proper indentation.</p>
- *
- * <p>All other variables are <em>inline</em>. An inline variable is replaced by
- * its value as-is.</p>
- *
- * <p>Unset variables found in the template are left unmodified.</p>
+ * <p>A variable alone on its line is a <em>block</em> variable: every line of its value gets the indentation of
+ * the variable, so multi-line source code stays aligned. Any other variable is <em>inline</em> and is replaced by
+ * its value as-is. Variables without a value are left unmodified.</p>
  */
 final class Template {
-
-    private static final String VARIABLE_NAME = "([A-Za-z_]\\w*)";
-    private static final Pattern VARIABLE_NAME_PATTERN = Pattern.compile(VARIABLE_NAME);
-    private static final Pattern BLOCK_VARIABLE
-            = Pattern.compile("(\\s*)%" + VARIABLE_NAME + "%(\\s*)");
-    private static final Pattern INLINE_VARIABLE = Pattern.compile("%" + VARIABLE_NAME + "%");
+    private static final String NAME = "([A-Za-z_]\\w*)";
+    private static final Pattern VARIABLE_NAME = Pattern.compile(NAME);
+    private static final Pattern INLINE_VARIABLE = Pattern.compile("%" + NAME + "%");
+    private static final Pattern BLOCK_VARIABLE = Pattern.compile("(\\s*)%" + NAME + "%\\s*");
     private static final Pattern LINE_START = Pattern.compile("^", Pattern.MULTILINE);
 
     private final BufferedReader template;
     private final BufferedWriter output;
-    private final Map<String, String> variables = new HashMap<String, String>();
+    private final Map<String, String> variables = new HashMap<>();
 
     /**
-     * Constructs a template system.
+     * Creates a template.
      *
-     * @param template the input template
+     * @param template the template text
      * @param output   the writer to write the result to
      */
     Template(BufferedReader template, BufferedWriter output) {
@@ -56,82 +42,36 @@ final class Template {
     /**
      * Sets a value of a variable.
      *
-     * @param name  the variable name; must start with a letter or an underscore
-     *              and continue with letters, numbers and underscores
+     * @param name  the variable name; letters, digits and underscores, not starting with a digit
      * @param value the variable value
      * @throws IllegalArgumentException if the variable name is invalid
      */
     void setVariable(String name, String value) {
-        if (VARIABLE_NAME_PATTERN.matcher(name).matches())
-            variables.put(name, value);
-        else
+        if (!VARIABLE_NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("Invalid variable name");
+        }
+        variables.put(name, value);
     }
 
     /**
-     * Writes the whole resulting output.
+     * Writes the template with its variables replaced.
      *
-     * @throws IOException if an exception occurs during writing
+     * @throws IOException if reading the template or writing the output fails
      */
     void write() throws IOException {
         String line;
-
         while ((line = template.readLine()) != null) {
-            Matcher blockVariable = BLOCK_VARIABLE.matcher(line);
-
-            if (blockVariable.matches()) {
-                line = replaceBlockVariable(blockVariable);
-            } else {
-                line = replaceInlineVariables(line);
-            }
-
-            output.write(line);
+            output.write(replaceVariables(line));
             output.newLine();
         }
     }
 
-    /**
-     * Replaces the block variable with its value (if it was already set).
-     *
-     * @param matcher the matcher of the whole line containing the block
-     *                variable
-     * @return the new value of the line
-     */
-    private String replaceBlockVariable(Matcher matcher) {
-        String name = matcher.group(2);
-        String value = variables.get(name);
-
-        if (value != null) {
-            String indentation = matcher.group(1);
-            return LINE_START.matcher(value).replaceAll(indentation);
-        } else {
-            return matcher.group();
+    private String replaceVariables(String line) {
+        Matcher block = BLOCK_VARIABLE.matcher(line);
+        if (block.matches() && variables.containsKey(block.group(2))) {
+            return LINE_START.matcher(variables.get(block.group(2))).replaceAll(block.group(1));
         }
-    }
-
-    /**
-     * Replaces the inline variables with their values (if they were already
-     * set).
-     *
-     * @param line the unmodified line of text
-     * @return the new value of the line, with all variables replaced
-     */
-    private String replaceInlineVariables(String line) {
-        Matcher matcher = INLINE_VARIABLE.matcher(line);
-        StringBuilder result = new StringBuilder();
-
-        while (matcher.find()) {
-            String name = matcher.group(1);
-            String value = variables.get(name);
-
-            if (value != null) {
-                matcher.appendReplacement(result, value);
-            } else {
-                matcher.appendReplacement(result, matcher.group());
-            }
-        }
-
-        matcher.appendTail(result);
-        return result.toString();
+        return INLINE_VARIABLE.matcher(line).replaceAll(variable ->
+                Matcher.quoteReplacement(variables.getOrDefault(variable.group(1), variable.group())));
     }
 }

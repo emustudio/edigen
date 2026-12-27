@@ -81,8 +81,8 @@ tmplsys --> out : write Java
   simplified decision tree. Detailed in <<Code>>.
 
 | DecoderGenerator | `net.emustudio.edigen.DecoderGenerator`
-| Computes the template variables: fields, one method per rule, the disassembler
-  formats and parameters.
+| Computes the template variables: fields, one method per rule, and the disassembler
+  formats with their parameters.
 
 | Template | `net.emustudio.edigen.Template`
 | Replaces `%name%` variables, with block-variable indentation support.

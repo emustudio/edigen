@@ -182,7 +182,25 @@ The generator maps the normalized tree onto Java control flow:
 | `Subrule` | a recursive call into another generated rule method
 |===
 
-`DecoderGenerator` fills `%decoder_package%`, `%decoder_class%`, `%root_rule%`,
-`%decoder_fields%`, `%decoder_methods%`, `%disasm_formats%` and `%disasm_parameters%`,
-indenting the emitted Java itself. `Template` substitutes these variables,
-producing one Java source file.
+`DecoderGenerator` fills `%auto_gen_warning%`, `%decoder_package%`, `%decoder_class%`,
+`%root_rule%`, `%decoder_fields%`, `%decoder_methods%` and `%disasm_formats%`, indenting the
+emitted Java itself. `Template` substitutes these variables, producing one Java source file.
+
+The emitted code relies on these members, so a custom template must declare them:
+
+[cols="2,3",options="header"]
+|===
+| Member | Use
+
+| `int unit` | holds the bits a `switch` examines
+| `int readBits(int start, int length)` | reads up to 32 bits of the instruction
+| `void addInstruction(int key, String string)` | stores a string returned by a rule
+| `void addInstruction(int key, int bits, int length)` | stores bits returned by a rule
+| `InvalidInstructionException invalidInstruction()` | creates the exception thrown when no pattern matches
+| `MnemonicFormat(String format, Parameter... parameters)` | one element of `%disasm_formats%`
+| `Parameter(int key, boolean optional, UnaryOperator<Bits>... operations)` | a format value with its
+  decoding strategies, such as `Bits::reverseBytes`
+|===
+
+The bundled template remembers which format matched each combination of rule codes. Searching all
+formats for every instruction made decoding of the Z80 several times slower.

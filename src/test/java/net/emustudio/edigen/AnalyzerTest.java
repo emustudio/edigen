@@ -51,7 +51,7 @@ public class AnalyzerTest {
                 "root a;\na = b: b(8) b(8);\n%%\n\"%s\" = a;\n");
         assertError("Line 2: Subrule \"b\" refers to a nonexistent rule",
                 "root a;\na = \"x\": 0x1 b;\n%%\n\"%s\" = a;\n");
-        assertError("Variant returns nonexistent subrule \"b\"",
+        assertError("Line 2: Variant returns nonexistent subrule \"b\"",
                 "root a;\na = b: 0x1;\n%%\n\"%s\" = a;\n");
         assertError("Line 2: Implicit subrule \"b\" is used with lengths 8 and 4",
                 "root a;\na = \"x\": 0x1 b(8) | \"y\": 0x2 b(4);\n%%\n\"%s\" = a;\n");
