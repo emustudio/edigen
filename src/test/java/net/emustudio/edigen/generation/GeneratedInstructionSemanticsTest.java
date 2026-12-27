@@ -272,6 +272,21 @@ public class GeneratedInstructionSemanticsTest {
     }
 
     @Test
+    public void testRulesWithSeveralNamesMayReturnNothing() throws Exception {
+        String spec = "root instruction;\n"
+                + "instruction, alias = 0x01 a(16);\n"
+                + "a, b = 0x02 value(8);\n"
+                + "%%\n"
+                + "\"%X\" = value;\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x01, 0x02, 0x45});
+
+            assertEquals("45", compiled.newDecoder(memory).decode(0x100).getText());
+        }
+    }
+
+    @Test
     public void testDecoderReadsUnalignedThirtyTwoBitOperandAcrossFiveBytes() throws Exception {
         byte[] image = {(byte) 0xF1, 0x23, 0x45, 0x67, (byte) 0x80};
         memory.writeBytes(0x300, image);
