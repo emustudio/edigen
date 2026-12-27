@@ -253,6 +253,25 @@ public class GeneratedInstructionSemanticsTest {
     }
 
     @Test
+    public void testFormatIsNotReusedForOtherRulesWithEqualHash() throws Exception {
+        // the sets of rule codes {1, 2} and {3} have the same hash
+        String spec = "root instruction;\n"
+                + "instruction = 0x01 a(4) b(4) | 0x02 c(8);\n"
+                + "%%\n"
+                + "\"pair %X %X\" = a b;\n"
+                + "\"single %X\" = c;\n";
+
+        try (EdigenTestCompiler.Compiled compiled = EdigenTestCompiler.compile(spec)) {
+            memory.writeBytes(0x100, new byte[]{0x01, 0x23});
+            memory.writeBytes(0x200, new byte[]{0x02, 0x45});
+            Decoder formatDecoder = compiled.newDecoder(memory);
+
+            assertEquals("pair 2 3", formatDecoder.decode(0x100).getText());
+            assertEquals("single 45", formatDecoder.decode(0x200).getText());
+        }
+    }
+
+    @Test
     public void testDecoderReadsUnalignedThirtyTwoBitOperandAcrossFiveBytes() throws Exception {
         byte[] image = {(byte) 0xF1, 0x23, 0x45, 0x67, (byte) 0x80};
         memory.writeBytes(0x300, image);

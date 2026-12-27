@@ -5,6 +5,7 @@ package net.emustudio.edigen;
 import net.emustudio.edigen.nodes.*;
 
 import java.util.*;
+import java.util.function.Function;
 
 /**
  * Turns each rule's variants into a decision tree of masks and patterns, one 32-bit unit per level:
@@ -48,17 +49,17 @@ final class DecisionTree {
         }
         List<Variant> variants = rule.getChildren(Variant.class);
         boolean changed = false;
-        for (int i = 0; i < variants.size(); i++) {
+        int i = 0;
+        while (i < variants.size()) {
             Variant variant = variants.get(i);
-            if (!overlapsSibling(variant, variants)) {
-                continue;
-            }
-            List<Variant> split = split(variant);
-            if (split != null) {
+            List<Variant> split = overlapsSibling(variant, variants) ? split(variant) : List.of();
+            if (split.isEmpty()) {
+                i++;
+            } else {
+                // stay at the first split variant, it may have another subrule to lift
                 variants.remove(i);
                 variants.addAll(i, split);
                 changed = true;
-                i--; // a split variant may have another subrule to lift
             }
         }
         if (changed) {
@@ -68,82 +69,74 @@ final class DecisionTree {
     }
 
     private static boolean overlapsSibling(Variant variant, List<Variant> variants) {
-        BitSequence[] own = maskAndPattern(variant, true);
-        for (Variant sibling : variants) {
-            if (sibling != variant && overlaps(own, maskAndPattern(sibling, true))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean overlaps(BitSequence[] first, BitSequence[] second) {
-        int length = Math.min(first[0].getLength(), second[0].getLength());
-        for (int i = 0; i < length; i++) {
-            if (first[0].get(i) && second[0].get(i) && first[1].get(i) != second[1].get(i)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static List<Variant> split(Variant variant) {
-        for (Subrule subrule : variant.getChildren(Subrule.class)) {
-            if (subrule.getLength() == null || subrule.getPrePattern() != null || subrule.getRule() == null
-                    || subrule == variant.getReturnSubrule()) {
-                continue;
-            }
-            List<BitSequence> prePatterns = leadingConstants(subrule.getRule(), subrule.getLength());
-            if (prePatterns != null) {
-                List<Variant> split = new ArrayList<>();
-                for (BitSequence prePattern : prePatterns) {
-                    split.add(copyWithPrePattern(variant, subrule, prePattern));
-                }
-                return split;
-            }
-        }
-        return null;
+        MaskedVariant masked = new MaskedVariant(variant);
+        return variants.stream()
+                .filter(sibling -> sibling != variant)
+                .map(MaskedVariant::new)
+                .anyMatch(masked::overlaps);
     }
 
     /**
-     * Returns the shortest distinct leading constants of the rule's variants, or null if a variant has none.
+     * Splits the variant by its first subrule whose rule has a leading constant in every variant. Returns no variants
+     * if there is no such subrule.
      */
-    private static List<BitSequence> leadingConstants(Rule rule, int length) {
+    private static List<Variant> split(Variant variant) {
+        for (Subrule subrule : variant.getChildren(Subrule.class)) {
+            if (subrule.getLength() == null || subrule.getPrePattern() != null || subrule.getRule() == null) {
+                continue;
+            }
+            List<Variant> split = new ArrayList<>();
+            for (BitSequence prePattern : leadingConstants(subrule.getRule(), subrule.getLength())) {
+                split.add(copyWithPrePattern(variant, subrule, prePattern));
+            }
+            if (!split.isEmpty()) {
+                return split;
+            }
+        }
+        return List.of();
+    }
+
+    /**
+     * Returns the shortest distinct leading constants of the rule's variants, or none if a variant has none.
+     */
+    private static List<BitSequence> leadingConstants(Rule rule, int maxLength) {
         List<BitSequence> constants = new ArrayList<>();
         for (Variant variant : rule.getChildren(Variant.class)) {
-            BitSequence constant = new BitSequence();
-            for (TreeNode child : variant.getChildren()) {
-                if (child instanceof Pattern) {
-                    constant.append(((Pattern) child).getBits());
-                    continue;
-                }
-                if (child instanceof Subrule && ((Subrule) child).getPrePattern() != null) {
-                    constant.append(((Subrule) child).getPrePattern());
-                }
-                break;
-            }
+            BitSequence constant = leadingConstant(variant);
             if (constant.getLength() == 0) {
-                return null;
+                return List.of();
             }
-            constants.add(constant.subSequence(0, Math.min(constant.getLength(), length)));
+            constants.add(constant.subSequence(0, Math.min(constant.getLength(), maxLength)));
         }
         constants.sort(Comparator.comparingInt(BitSequence::getLength));
         List<BitSequence> distinct = new ArrayList<>();
         for (BitSequence constant : constants) {
-            if (distinct.stream().noneMatch(shorter ->
-                    constant.subSequence(0, shorter.getLength()).equals(shorter))) {
+            if (distinct.stream().noneMatch(constant::startsWith)) {
                 distinct.add(constant);
             }
         }
         return distinct;
     }
 
+    private static BitSequence leadingConstant(Variant variant) {
+        BitSequence constant = new BitSequence();
+        for (TreeNode child : variant.getChildren()) {
+            if (child instanceof Subrule) {
+                BitSequence prePattern = ((Subrule) child).getPrePattern();
+                if (prePattern != null) {
+                    constant.append(prePattern);
+                }
+                break;
+            }
+            constant.append(((Pattern) child).getBits());
+        }
+        return constant;
+    }
+
     private static Variant copyWithPrePattern(Variant variant, Subrule lifted, BitSequence prePattern) {
         Variant copy = new Variant();
         copy.setLine(variant.getLine());
-        if (variant.getReturnString() != null) {
-            copy.setReturnString(variant.getReturnString());
-        }
+        copy.setReturnString(variant.getReturnString());
         for (TreeNode child : variant.getChildren()) {
             TreeNode childCopy;
             if (child instanceof Pattern) {
@@ -170,101 +163,65 @@ final class DecisionTree {
      */
     static void build(Specification specification) throws SemanticException {
         for (Rule rule : specification.getDecoder().getChildren(Rule.class)) {
-            List<Variant> variants = rule.getChildren(Variant.class);
-            List<BitSequence[]> bits = new ArrayList<>();
-            for (Variant variant : variants) {
-                for (Subrule subrule : variant.getChildren(Subrule.class)) {
-                    checkPrePattern(subrule);
-                }
-                bits.add(maskAndPattern(variant, false));
+            List<MaskedVariant> variants = new ArrayList<>();
+            for (Variant variant : rule.getChildren(Variant.class)) {
+                locateSubrules(variant);
+                variants.add(new MaskedVariant(variant));
+                variant.remove();
                 for (TreeNode child : variant.getChildren()) {
                     if (child instanceof Pattern || ((Subrule) child).getRule() == null) {
                         child.remove();
                     }
                 }
-                variant.remove();
             }
-
-            List<Integer> order = new ArrayList<>();
-            for (int i = 0; i < variants.size(); i++) {
-                order.add(i);
-            }
-            order.sort(Comparator.comparingInt(i -> bits.get(i)[0].getLength()));
-            for (int i : order) {
-                insert(rule, variants.get(i), bits.get(i)[0], bits.get(i)[1]);
-            }
+            variants.sort(Comparator.comparingInt(variant -> variant.mask.getLength()));
+            variants.forEach(variant -> insert(rule, variant));
         }
     }
 
-    private static void checkPrePattern(Subrule subrule) throws SemanticException {
-        if (subrule.getLength() != null && subrule.getPrePattern() != null
-                && subrule.getPrePattern().getLength() > subrule.getLength()) {
-            throw new SemanticException("Pre-pattern length is longer than expected for subrule "
-                    + subrule.getName(), subrule);
-        }
-    }
-
-    /**
-     * Returns the variant's mask (checked bits) and pattern (their values). When not just measuring, records
-     * each subrule's start offset.
-     */
-    private static BitSequence[] maskAndPattern(Variant variant, boolean measureOnly) {
-        BitSequence mask = new BitSequence();
-        BitSequence pattern = new BitSequence();
+    private static void locateSubrules(Variant variant) throws SemanticException {
+        int start = 0;
         for (TreeNode child : variant.getChildren()) {
             if (child instanceof Pattern) {
-                BitSequence constant = ((Pattern) child).getBits();
-                mask.append(new BitSequence(constant.getLength(), true));
-                pattern.append(constant);
+                start += ((Pattern) child).getBits().getLength();
                 continue;
             }
             Subrule subrule = (Subrule) child;
-            if (!measureOnly) {
-                subrule.setStart(mask.getLength());
+            subrule.setStart(start);
+            if (subrule.getLength() == null) {
+                continue;
             }
-            if (subrule.getLength() != null) {
-                int length = subrule.getLength();
-                int checked = 0;
-                if (subrule.getPrePattern() != null) {
-                    checked = Math.min(subrule.getPrePattern().getLength(), length);
-                    mask.append(new BitSequence(checked, true));
-                    pattern.append(subrule.getPrePattern().subSequence(0, checked));
-                }
-                mask.append(new BitSequence(length - checked, false));
-                pattern.append(new BitSequence(length - checked, false));
+            if (subrule.getPrePattern() != null && subrule.getPrePattern().getLength() > subrule.getLength()) {
+                throw new SemanticException("Pre-pattern length is longer than expected for subrule "
+                        + subrule.getName(), subrule);
             }
+            start += subrule.getLength();
         }
-        return new BitSequence[]{mask, pattern};
     }
 
-    private static void insert(Rule rule, Variant variant, BitSequence mask, BitSequence pattern) {
-        BitSequence[] masks = mask.split(UNIT_SIZE_BITS);
-        BitSequence[] patterns = pattern.split(UNIT_SIZE_BITS);
+    private static void insert(Rule rule, MaskedVariant masked) {
+        BitSequence[] masks = masked.mask.split(UNIT_SIZE_BITS);
+        BitSequence[] patterns = masked.pattern.split(UNIT_SIZE_BITS);
         TreeNode node = rule;
         for (int i = 0; i < masks.length; i++) {
-            Mask unitMask = findByBits(node.getChildren(Mask.class), masks[i]);
-            if (unitMask == null) {
-                unitMask = new Mask(masks[i], i * UNIT_SIZE_BITS);
-                node.addChild(unitMask);
-            }
-            Pattern unitPattern = findByBits(unitMask.getChildren(Pattern.class), patterns[i]);
-            if (unitPattern == null) {
-                unitPattern = new Pattern(patterns[i]);
-                unitMask.addChild(unitPattern);
-            }
-            node = unitPattern;
+            node = findOrAdd(node, new Mask(masks[i], i * UNIT_SIZE_BITS), Mask.class, Mask::getBits);
+            node = findOrAdd(node, new Pattern(patterns[i]), Pattern.class, Pattern::getBits);
         }
-        node.addChild(variant);
+        node.addChild(masked.variant);
     }
 
-    private static <T extends TreeNode> T findByBits(List<T> nodes, BitSequence bits) {
-        for (T node : nodes) {
-            BitSequence nodeBits = node instanceof Mask ? ((Mask) node).getBits() : ((Pattern) node).getBits();
-            if (nodeBits.equals(bits)) {
-                return node;
+    /**
+     * Returns the parent's child with the same bits as the given one, adding the given one if there is none.
+     */
+    private static <T extends TreeNode> T findOrAdd(TreeNode parent, T child, Class<T> type,
+                                                    Function<T, BitSequence> bits) {
+        for (T existing : parent.getChildren(type)) {
+            if (bits.apply(existing).equals(bits.apply(child))) {
+                return existing;
             }
         }
-        return null;
+        parent.addChild(child);
+        return child;
     }
 
     /**
@@ -289,12 +246,16 @@ final class DecisionTree {
         BitSequence common = firstMask.getBits().and(secondMask.getBits());
         for (Pattern first : firstMask.getChildren(Pattern.class)) {
             for (Pattern second : secondMask.getChildren(Pattern.class)) {
-                if (first.getBits().and(common).equals(second.getBits().and(common))) {
+                if (equalUnderMask(common, first.getBits(), second.getBits())) {
                     throw new SemanticException(String.format(AMBIGUITY, rule.getLabel())
                             + first + ", " + second + " (Mask: " + common + ")", rule);
                 }
             }
         }
+    }
+
+    private static boolean equalUnderMask(BitSequence mask, BitSequence first, BitSequence second) {
+        return first.and(mask).equals(second.and(mask));
     }
 
     private static void detectAmbiguousPatterns(Rule rule, Mask mask) throws SemanticException {
@@ -340,6 +301,45 @@ final class DecisionTree {
                 child.addChild(next);
             }
             pruneZeroMasks(child);
+        }
+    }
+
+    /**
+     * A variant with its checked bits (mask) and their expected values (pattern). Constants and pre-patterns are
+     * checked, other bits of subrules are not.
+     */
+    private static final class MaskedVariant {
+        private final Variant variant;
+        private final BitSequence mask = new BitSequence();
+        private final BitSequence pattern = new BitSequence();
+
+        private MaskedVariant(Variant variant) {
+            this.variant = variant;
+            for (TreeNode child : variant.getChildren()) {
+                if (child instanceof Pattern) {
+                    append(((Pattern) child).getBits(), 0);
+                } else if (((Subrule) child).getLength() != null) {
+                    append((Subrule) child);
+                }
+            }
+        }
+
+        private void append(Subrule subrule) {
+            int length = subrule.getLength();
+            BitSequence prePattern = subrule.getPrePattern();
+            int checked = prePattern == null ? 0 : Math.min(prePattern.getLength(), length);
+            append(checked == 0 ? new BitSequence() : prePattern.subSequence(0, checked), length - checked);
+        }
+
+        private void append(BitSequence checked, int uncheckedLength) {
+            mask.append(new BitSequence(checked.getLength(), true));
+            mask.append(new BitSequence(uncheckedLength));
+            pattern.append(checked);
+            pattern.append(new BitSequence(uncheckedLength));
+        }
+
+        private boolean overlaps(MaskedVariant other) {
+            return equalUnderMask(mask.and(other.mask), pattern, other.pattern);
         }
     }
 }

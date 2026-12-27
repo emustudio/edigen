@@ -15,9 +15,14 @@ public class Parser {
     public Specification parse() throws ParseException {
         try {
             return Start();
-        } catch(TokenMgrError ex) {
+        } catch (TokenMgrError ex) {
             throw new ParseException(ex.getMessage());
         }
+    }
+
+    /** Returns the token text without its first and last character: quotes or parentheses. */
+    private static String unwrap(Token token) {
+        return token.image.substring(1, token.image.length() - 1);
     }
 }
 PARSER_END(Parser)
@@ -77,25 +82,27 @@ TOKEN :
 Specification Start():
 {
     Decoder decoder;
-    Disassembler disasm;
+    Disassembler disassembler;
 }
 {
     decoder = Decoder()
     <PART_SEPARATOR>
-    disasm = Disassembler()
+    disassembler = Disassembler()
     <EOF>
-    { return new Specification(decoder, disasm); }
+    { return new Specification(decoder, disassembler); }
 }
 
 Decoder Decoder():
 {
+    List<String> rootRules;
     Decoder decoder;
     Rule rule;
-    Set<String> rootRules;
 }
 {
-    rootRules = RootRules()
-    { decoder = new Decoder(rootRules); }
+    <ROOT>
+    rootRules = Names()
+    <SEMICOLON>
+    { decoder = new Decoder(new LinkedHashSet<String>(rootRules)); }
     (
         rule = Rule()
         { decoder.addChild(rule); }
@@ -103,13 +110,12 @@ Decoder Decoder():
     { return decoder; }
 }
 
-Set<String> RootRules():
+List<String> Names():
 {
+    List<String> names = new ArrayList<String>();
     Token name;
-    Set<String> names = new LinkedHashSet<String>();
 }
 {
-    <ROOT>
     name = <ID>
     { names.add(name.image); }
     (
@@ -117,169 +123,98 @@ Set<String> RootRules():
         name = <ID>
         { names.add(name.image); }
     )*
-    <SEMICOLON>
-    {
-        return names;
-    }
+    { return names; }
 }
 
 Rule Rule():
 {
+    int line = getToken(1).beginLine;
+    List<String> names;
     Rule rule;
-    List<Variant> variants;
+    Variant variant;
 }
 {
-    rule = RuleNameSet()
-    <EQUALS>
-    variants = VariantSet()
-    <SEMICOLON>
-    {
-        for (Variant variant : variants)
-            rule.addChild(variant);
-
-        return rule;
-    }
-}
-
-Rule RuleNameSet():
-{
-    Token name;
-    List<String> names = new ArrayList<String>();
-    int line;
-    Rule rule;
-}
-{
-    name = <ID>
-    {
-        names.add(name.image);
-        line = name.beginLine;
-    }
-    (
-        <COMMA>
-        name = <ID>
-        { names.add(name.image); }
-    )*
+    names = Names()
     {
         rule = new Rule(names);
         rule.setLine(line);
-        return rule;
     }
-}
-
-List<Variant> VariantSet():
-{
-    Variant variant;
-    List<Variant> variants = new ArrayList<Variant>();
-}
-{
+    <EQUALS>
     variant = Variant()
-    {variants.add(variant);}
+    { rule.addChild(variant); }
     (
         <OR>
         variant = Variant()
-        {variants.add(variant);}
+        { rule.addChild(variant); }
     )*
-    { return variants; }
+    <SEMICOLON>
+    { return rule; }
 }
 
 Variant Variant():
 {
+    int line = getToken(1).beginLine;
     Variant variant = new Variant();
+    TreeNode child;
 }
 {
-    ( LOOKAHEAD(2) Return(variant)
-    <COLON> )?
-    ( Pattern(variant) )+
-    {
-        if (!variant.returns())
-            variant.setLine(variant.getChild(0).getLine());
-        return variant;
-    }
+    { variant.setLine(line); }
+    (
+        LOOKAHEAD(2)
+        Return(variant)
+        <COLON>
+    )?
+    (
+        ( child = Subrule() | child = Constant() )
+        { variant.addChild(child); }
+    )+
+    { return variant; }
 }
 
 void Return(Variant variant):
 {
     Token value;
-    String string;
 }
 {
     value = <ID>
         { variant.setReturnSubrule(new Subrule(value.image, null, null)); }
     | value = <STRING>
-        {
-            string = value.image.substring(1, value.image.length() - 1);
-            variant.setReturnString(string);
-        }
-    {
-        variant.setLine(value.beginLine);
-    }
-}
-
-void Pattern(Variant variant):
-{
-    Subrule subrule;
-    Pattern constant;
-}
-{
-    subrule = Subrule()
-        { variant.addChild(subrule); }
-    | constant = Constant()
-        { variant.addChild(constant); }
+        { variant.setReturnString(unwrap(value)); }
 }
 
 Subrule Subrule():
 {
     Token name;
-    BitSequence prePattern = null;
-    Integer length = null;
+    Pattern prePattern = null;
+    Token length = null;
     Subrule subrule;
 }
 {
     name = <ID>
-    ( prePattern = PrePattern() )?
-    ( length = SubruleLength() )?
+    ( <L_BRACE> prePattern = Constant() <R_BRACE> )?
+    ( length = <DEC_NUMBER> )?
     {
-        subrule = new Subrule(name.image, length, prePattern);
+        subrule = new Subrule(name.image,
+                length == null ? null : Integer.valueOf(unwrap(length)),
+                prePattern == null ? null : prePattern.getBits());
         subrule.setLine(name.beginLine);
         return subrule;
     }
 }
 
-BitSequence PrePattern():
-{
-    Pattern pattern;
-}
-{
-    <L_BRACE>
-    pattern = Constant()
-    <R_BRACE>
-    { return pattern.getBits(); }
-}
-
-Integer SubruleLength():
-{
-    Token length;
-    String numberString;
-}
-{
-    length = <DEC_NUMBER>
-    {
-        numberString = length.image.substring(1, length.image.length() - 1);
-        return Integer.parseInt(numberString);
-    }
-}
-
 Pattern Constant():
 {
-    BitSequence bits;
     Token constant;
+    BitSequence bits;
     Pattern pattern;
 }
 {
-    ( constant = <HEX_NUMBER>
+    (
+        constant = <HEX_NUMBER>
         { bits = BitSequence.fromHexadecimal(constant.image.substring(2)); }
-    | constant = <BIN_NUMBER>
-        { bits = BitSequence.fromBinary(constant.image); } )
+      | constant = <BIN_NUMBER>
+        { bits = BitSequence.fromBinary(constant.image); }
+    )
     {
         pattern = new Pattern(bits);
         pattern.setLine(constant.beginLine);
@@ -289,53 +224,46 @@ Pattern Constant():
 
 Disassembler Disassembler():
 {
-    Disassembler disasm = new Disassembler();
+    Disassembler disassembler = new Disassembler();
     Format format;
 }
 {
     (
         format = Format()
-        { disasm.addChild(format); }
+        { disassembler.addChild(format); }
     )+
-    { return disasm; }
+    { return disassembler; }
 }
 
 Format Format():
 {
     Token string;
     Format format;
+    Value value;
 }
 {
     string = <STRING>
     {
-        format = new Format(string.image.replace("\"", ""));
+        format = new Format(unwrap(string));
         format.setLine(string.beginLine);
     }
     <EQUALS>
-    ValueSet(format)
-    <SEMICOLON>
-    { return format; }
-}
-
-void ValueSet(Format format):
-{
-    Value value;
-}
-{
     (
         (
-            <L_BRACE> value = Value() <R_BRACE> { value.setOptional(true); }
+            <L_BRACE> value = Value() <R_BRACE>
+            { value.setOptional(true); }
           | value = Value()
         )
         { format.addChild(value); }
     )+
+    <SEMICOLON>
+    { return format; }
 }
 
 Value Value():
 {
     Token ruleName;
     Value value;
-    Token strategy;
     List<String> strategies;
 }
 {
@@ -345,13 +273,10 @@ Value Value():
         value.setLine(ruleName.beginLine);
     }
     (
-        <L_PAREN> { strategies = new ArrayList<String>(); }
-        strategy = <ID> { strategies.add(strategy.image); }
-        (
-          <COMMA>
-          strategy = <ID> { strategies.add(strategy.image); }
-        )*
-        <R_PAREN> { value.setStrategies(strategies); }
+        <L_PAREN>
+        strategies = Names()
+        <R_PAREN>
+        { value.setStrategies(strategies); }
     )?
     { return value; }
 }

@@ -14,20 +14,17 @@ import static net.emustudio.edigen.DecisionTree.UNIT_SIZE_BITS;
 final class DecoderGenerator {
     private static final String NL = System.lineSeparator();
     private static final Map<String, String> BIT_OPERATIONS = Map.of(
-            "reverse_bytes", ".reverseBytes()",
-            "bit_reverse", ".reverseBits()",
-            "absolute", ".absolute()",
-            "shift_left", ".shiftLeft()",
-            "shift_right", ".shiftRight()");
+            "reverse_bytes", "Bits::reverseBytes",
+            "bit_reverse", "Bits::reverseBits",
+            "absolute", "Bits::absolute",
+            "shift_left", "Bits::shiftLeft",
+            "shift_right", "Bits::shiftRight");
 
     private final StringBuilder code = new StringBuilder();
     private int indent;
     private Rule currentRule;
     private Rule ruleToTry;
-    private boolean isDefaultCase;
-    private boolean unitWasRead;
-    private int unitLastStart;
-    private int unitLastLength;
+    private String lastUnitRead;
 
     private DecoderGenerator() {
     }
@@ -43,7 +40,6 @@ final class DecoderGenerator {
         template.setVariable("decoder_fields", fields(decoder));
         template.setVariable("decoder_methods", new DecoderGenerator().methods(decoder));
         template.setVariable("disasm_formats", formats(specification.getDisassembler()));
-        template.setVariable("disasm_parameters", parameters(specification.getDisassembler()));
     }
 
     private static String invocation(Rule rule, String start, String name) {
@@ -58,7 +54,7 @@ final class DecoderGenerator {
     private static String fields(Decoder decoder) {
         Set<String> fields = new LinkedHashSet<>();
         for (Rule rule : decoder.getChildren(Rule.class)) {
-            if (rule.getDescendants(Variant.class).stream().anyMatch(Variant::returns)) {
+            if (rule.returns()) {
                 rule.getNames().forEach(name -> fields.add(Rule.fieldName(name)));
             }
         }
@@ -71,35 +67,30 @@ final class DecoderGenerator {
         return result.toString();
     }
 
-    private static String formats(Disassembler disassembler) {
-        StringBuilder result = new StringBuilder();
-        List<Format> formats = disassembler.getChildren(Format.class);
-        for (int i = 0; i < formats.size(); i++) {
-            result.append('"').append(formats.get(i).getFormatString()).append('"')
-                    .append(i < formats.size() - 1 ? ", " : "").append(NL);
+    private static String formats(Disassembler disassembler) throws SemanticException {
+        StringJoiner formats = new StringJoiner("," + NL);
+        for (Format format : disassembler.getChildren(Format.class)) {
+            StringJoiner arguments = new StringJoiner("," + NL + "    ", "new MnemonicFormat(", ")");
+            arguments.add('"' + format.getFormatString() + '"');
+            for (Value value : format.getChildren(Value.class)) {
+                arguments.add(parameter(value));
+            }
+            formats.add(arguments.toString());
         }
-        return result.toString();
+        return formats.toString();
     }
 
-    private static String parameters(Disassembler disassembler) throws SemanticException {
-        StringJoiner result = new StringJoiner("," + NL);
-        for (Format format : disassembler.getChildren(Format.class)) {
-            StringJoiner values = new StringJoiner("," + NL + " ", "{", "}");
-            for (Value value : format.getChildren(Value.class)) {
-                StringBuilder operations = new StringBuilder();
-                for (String strategy : value.getStrategies()) {
-                    String operation = BIT_OPERATIONS.get(strategy);
-                    if (operation == null) {
-                        throw new SemanticException("Unknown disassembler strategy: " + strategy, value);
-                    }
-                    operations.append(operation);
-                }
-                values.add("new Parameter(" + Rule.fieldName(value.getName()) + ", BitOperations.builder()"
-                        + operations + (value.isOptional() ? ", true" : "") + ")");
+    private static String parameter(Value value) throws SemanticException {
+        StringJoiner arguments = new StringJoiner(", ", "new Parameter(", ")");
+        arguments.add(Rule.fieldName(value.getName())).add(String.valueOf(value.isOptional()));
+        for (String strategy : value.getStrategies()) {
+            String operation = BIT_OPERATIONS.get(strategy);
+            if (operation == null) {
+                throw new SemanticException("Unknown disassembler strategy: " + strategy, value);
             }
-            result.add(values.toString());
+            arguments.add(operation);
         }
-        return result.toString();
+        return arguments.toString();
     }
 
     private String methods(Decoder decoder) throws SemanticException {
@@ -107,8 +98,7 @@ final class DecoderGenerator {
         rootRulesLeft.poll();
         for (Rule rule : decoder.getChildren(Rule.class)) {
             currentRule = rule;
-            isDefaultCase = false;
-            unitWasRead = false;
+            lastUnitRead = null;
             ruleToTry = rule.isRoot() ? rootRulesLeft.poll() : null;
             line("private void " + rule.getNames().get(0) + "(int start"
                     + (rule.getNames().size() == 1 ? "" : ", int rule") + ") throws InvalidInstructionException {");
@@ -135,40 +125,37 @@ final class DecoderGenerator {
     }
 
     private void mask(Mask mask) throws SemanticException {
-        boolean isZero = mask.getBits().containsOnly(false);
-        int start = mask.getStart();
-        int length = mask.getBits().getLength();
-        boolean alreadyRead = unitWasRead && unitLastStart == start && unitLastLength == length;
-        if (!isDefaultCase && !isZero && !alreadyRead) {
-            line("unit = readBits(" + startExpression(start) + ", " + length + ");");
+        BitSequence bits = mask.getBits();
+        if (bits.containsOnly(false)) {
+            children(mask);
+            return;
+        }
+        String unitRead = "unit = readBits(" + startExpression(mask.getStart()) + ", " + bits.getLength() + ");";
+        if (!unitRead.equals(lastUnitRead)) {
+            line(unitRead);
             line("");
-            unitWasRead = true;
-            unitLastStart = start;
-            unitLastLength = length;
+            lastUnitRead = unitRead;
         }
-        isDefaultCase = false;
-        if (!isZero) {
-            line("switch (unit & 0x" + mask.getBits().toHexadecimal() + ") {");
-        }
+        line("switch (unit & 0x" + bits.toHexadecimal() + ") {");
         children(mask);
-        if (!isZero && !isDefaultCase) {
+        if (mask.getChildren(Pattern.class).stream().noneMatch(DecoderGenerator::isDefault)) {
             line("default:");
             line(ruleToTry == null ? "throw invalidInstruction();"
                     : invocation(ruleToTry, "0", ruleToTry.getRootRuleName()) + ";");
         }
-        if (!isZero) {
-            line("}");
-        }
+        line("}");
     }
 
     private void pattern(Pattern pattern) throws SemanticException {
-        boolean thisIsDefaultCase = pattern.getBits().getLength() == 0;
-        line(thisIsDefaultCase ? "default:" : "case 0x" + pattern.getBits().toHexadecimal() + ":");
+        line(isDefault(pattern) ? "default:" : "case 0x" + pattern.getBits().toHexadecimal() + ":");
         children(pattern);
-        if (!thisIsDefaultCase) {
+        if (!isDefault(pattern)) {
             line("break;");
         }
-        isDefaultCase = thisIsDefaultCase;
+    }
+
+    private static boolean isDefault(Pattern pattern) {
+        return pattern.getBits().getLength() == 0;
     }
 
     private void variant(Variant variant) throws SemanticException {

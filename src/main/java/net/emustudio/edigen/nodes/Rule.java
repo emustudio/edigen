@@ -33,6 +33,15 @@ public class Rule extends TreeNode {
         return String.join(", ", names);
     }
 
+    /**
+     * Checks whether any variant of this rule returns a value.
+     *
+     * @return true if the rule can return a value
+     */
+    public boolean returns() {
+        return getDescendants(Variant.class).stream().anyMatch(Variant::returns);
+    }
+
     public boolean isRoot() {
         return rootRuleName != null;
     }

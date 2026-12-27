@@ -2,350 +2,224 @@
    SPDX-License-Identifier: GPL-3.0-or-later */
 package net.emustudio.edigen.nodes;
 
+import java.math.BigInteger;
 import java.util.BitSet;
-import java.util.regex.Pattern;
+import java.util.Objects;
 
 /**
- * A sequence of bits with defined but modifiable length.
- * <p>
- * Unlike {@link BitSet}, where the length is determined by the position of the
- * highest bit set to 1, this sequence has an explicitly defined bit count, so
- * it can end with zeroes and the length is preserved. The sequence length can
- * be modified after creation. In addition, several conversion methods are
- * provided.
+ * A growable sequence of bits. Unlike {@link BitSet}, it has an explicit length, so trailing zeroes are significant.
  */
 public class BitSequence {
+    private static final int BITS_PER_HEX_DIGIT = 4;
 
-    private static final int NIBBLE_LENGTH = 4;
-    private static final Pattern BIN_NUMBER = Pattern.compile("[01]+");
-    private static final Pattern HEX_NUMBER = Pattern.compile("[0-9a-fA-F]+");
-
-    private int length;
     private final BitSet bitSet;
+    private int length;
 
     /**
-     * Constructs a bit sequence with zero length.
+     * Creates an empty sequence.
      */
     public BitSequence() {
-        length = 0;
-        bitSet = new BitSet();
+        this(0);
     }
 
     /**
-     * Constructs a bit sequence with the specified length.
-     * <p>
-     * The bit sequence is initially filled with <code>false</code> values.
+     * Creates a sequence of zeroes.
      *
-     * @param length the initial sequence length, in bits
+     * @param length the sequence length, in bits
      */
     public BitSequence(int length) {
-        this.length = length;
-        bitSet = new BitSet(length);
+        this(new BitSet(length), length);
     }
 
     /**
-     * Constructs a bit sequence with the specified length and fills it with
-     * the specified value.
+     * Creates a sequence filled with one value.
      *
-     * @param length the initial sequence length, in bits
-     * @param value  the value to fill the sequence with
+     * @param length the sequence length, in bits
+     * @param value  the value of every bit
      */
     public BitSequence(int length, boolean value) {
         this(length);
         bitSet.set(0, length, value);
     }
 
-    /**
-     * Returns a new instance of bit sequence with the length and content
-     * obtained from the binary number represented as a string.
-     * <p>
-     * Leading zeroes are included in the resulting sequence.
-     *
-     * @param binaryString the string representation of the binary number; can
-     *                     contain only characters '0' and '1'
-     * @return the constructed bit sequence
-     * @throws NumberFormatException if the input contains invalid characters
-     */
-    public static BitSequence fromBinary(String binaryString) {
-        if (!binaryString.isEmpty() && !BIN_NUMBER.matcher(binaryString).matches())
-            throw new NumberFormatException("Invalid binary number.");
-
-        int length = binaryString.length();
-        BitSequence bits = new BitSequence(length);
-
-        for (int i = 0; i < length; i++) {
-            if (binaryString.charAt(i) == '1')
-                bits.set(i, true);
-        }
-
-        return bits;
+    private BitSequence(BitSet bitSet, int length) {
+        this.bitSet = bitSet;
+        this.length = length;
     }
 
     /**
-     * Returns a new instance of bit sequence with the length and content
-     * obtained from the hexadecimal number represented as a string.
-     * <p>
-     * Leading zeroes are included in the resulting sequence.
+     * Parses a binary number; leading zeroes are kept.
      *
-     * @param hexString the string representation of the hexedecimal number; can
-     *                  contain only characters '0' - '9', 'a' - 'f' (or uppercase)
-     * @return the constructed bit sequence
+     * @param number the binary digits, without a prefix
+     * @return the bit sequence
      * @throws NumberFormatException if the input contains invalid characters
      */
-    public static BitSequence fromHexadecimal(String hexString) {
-        if (!HEX_NUMBER.matcher(hexString).matches())
-            throw new NumberFormatException("Invalid hexadecimal number.");
+    public static BitSequence fromBinary(String number) {
+        return parse(number, 1);
+    }
 
-        int digitCount = hexString.length();
-        BitSequence bits = new BitSequence(digitCount * NIBBLE_LENGTH);
+    /**
+     * Parses a hexadecimal number; leading zeroes are kept.
+     *
+     * @param number the hexadecimal digits, without a prefix
+     * @return the bit sequence, with 4 bits per digit
+     * @throws NumberFormatException if the input contains invalid characters
+     */
+    public static BitSequence fromHexadecimal(String number) {
+        return parse(number, BITS_PER_HEX_DIGIT);
+    }
 
-        for (int nibbleIndex = 0; nibbleIndex < digitCount; nibbleIndex++) {
-            int nibble = Integer.parseInt(hexString.substring(nibbleIndex, nibbleIndex + 1), 16);
-
-            for (int bitIndex = 0; bitIndex < NIBBLE_LENGTH; bitIndex++) {
-                boolean bit = ((nibble >>> (3 - bitIndex)) & 1) != 0;
-                bits.set(NIBBLE_LENGTH * nibbleIndex + bitIndex, bit);
+    private static BitSequence parse(String number, int bitsPerDigit) {
+        BitSequence bits = new BitSequence(number.length() * bitsPerDigit);
+        for (int i = 0; i < number.length(); i++) {
+            int digit = Character.digit(number.charAt(i), 1 << bitsPerDigit);
+            if (digit == -1) {
+                throw new NumberFormatException("Invalid digit in number: " + number);
+            }
+            for (int bit = 0; bit < bitsPerDigit; bit++) {
+                int weight = 1 << (bitsPerDigit - 1 - bit);
+                bits.set(i * bitsPerDigit + bit, (digit & weight) != 0);
             }
         }
-
         return bits;
     }
 
     /**
      * Returns the bit at the given index.
      *
-     * @param index the index to read, starting at zero
-     * @return the bit as boolean
-     * @throws IndexOutOfBoundsException when index is not in [0; length)
+     * @param index the bit index, starting at zero
+     * @return the bit value
+     * @throws IndexOutOfBoundsException if the index is outside the sequence
      */
     public boolean get(int index) {
-        if (index < 0 || index >= length)
-            throw new IndexOutOfBoundsException("Sequence index out of bounds");
-
-        return bitSet.get(index);
+        return bitSet.get(Objects.checkIndex(index, length));
     }
 
     /**
-     * Sets the bit at the given index to the specified value.
+     * Sets the bit at the given index. The sequence grows if it is shorter.
      *
-     * @param index the index to modify
-     * @param value the boolean value
+     * @param index the bit index, starting at zero
+     * @param value the bit value
      */
     public void set(int index, boolean value) {
         bitSet.set(index, value);
-
-        if (index >= length)
-            length = index + 1;
+        length = Math.max(length, index + 1);
     }
 
-    /**
-     * Returns the total length of this bit sequence.
-     *
-     * @return the length, in bits
-     */
     public int getLength() {
         return length;
     }
 
     /**
-     * Returns true if the sequence contains only bits of the specified value.
-     * <p>
-     * If the sequence length is zero, <code>true</code> is returned.
+     * Checks that every bit has the given value; an empty sequence always passes.
      *
      * @param value the expected bit value
-     * @return true if the bit sequence contains only given bits, false
-     * otherwise
+     * @return true if no bit differs from the value
      */
     public boolean containsOnly(boolean value) {
-        for (int i = 0; i < length; i++) {
-            if (get(i) != value)
-                return false;
-        }
-
-        return true;
+        return bitSet.cardinality() == (value ? length : 0);
     }
 
     /**
-     * Appends another bit sequence to the end of this sequence.
+     * Checks whether this sequence begins with another one.
      *
-     * @param bits the sequence to be appended
+     * @param prefix the expected leading bits
+     * @return true if the leading bits are equal to the prefix
+     */
+    public boolean startsWith(BitSequence prefix) {
+        return prefix.length <= length && subSequence(0, prefix.length).equals(prefix);
+    }
+
+    /**
+     * Appends another sequence to the end of this one.
+     *
+     * @param bits the sequence to append
      */
     public void append(BitSequence bits) {
-        int appendedLength = bits.getLength();
-
-        for (int i = 0; i < appendedLength; i++)
-            bitSet.set(length + i, bits.get(i));
-
-        length += appendedLength;
+        bits.bitSet.stream().forEach(index -> bitSet.set(length + index));
+        length += bits.length;
     }
 
     /**
-     * Appends one bit to the end of this sequence.
+     * Splits the sequence into pieces of equal length; the last one may be shorter.
      *
-     * @param bit the value to be appended
-     */
-    public void append(boolean bit) {
-        bitSet.set(length++, bit);
-    }
-
-    /**
-     * Splits the sequence into shorter sequences of equal length.
-     *
-     * <p>If it is necessary, the last sequence in the returned array will
-     * contain less than 8 * bytesPerPiece bits.</p>
-     *
-     * <p>For a zero-length sequence, an array containing one empty sequence is
-     * returned.</p>
-     *
-     * @param bitsPerPiece the number of bits in each sequence
-     * @return the array of shorter sequences
+     * @param bitsPerPiece the number of bits in each piece
+     * @return the pieces; one empty piece if this sequence is empty
      */
     public BitSequence[] split(int bitsPerPiece) {
-        int count = (int) Math.ceil((double) length / bitsPerPiece);
-
-        if (count == 0) {
-            return new BitSequence[]{new BitSequence()};
-        } else {
-            BitSequence[] sequences = new BitSequence[count];
-
-            for (int piece = 0; piece < count; piece++) {
-                sequences[piece] = new BitSequence();
-                int start = piece * bitsPerPiece;
-                int end = start + bitsPerPiece;
-
-                for (int bit = start; bit < end && bit < length; bit++)
-                    sequences[piece].append(get(bit));
-            }
-
-            return sequences;
+        int count = Math.max(1, (length + bitsPerPiece - 1) / bitsPerPiece);
+        BitSequence[] pieces = new BitSequence[count];
+        for (int i = 0; i < count; i++) {
+            int start = i * bitsPerPiece;
+            pieces[i] = subSequence(start, Math.min(bitsPerPiece, length - start));
         }
+        return pieces;
     }
 
     /**
-     * Returns the subsequence of the current bit sequence.
+     * Returns a copy of a part of this sequence.
      *
-     * @param start  the index of the first bit, included
-     * @param length the length of the subsequence, in bits
-     * @return the subsequence
-     * @throws IndexOutOfBoundsException if the resulting subsequence exceeded
-     *                                   the sequence boundary
+     * @param start  the index of the first bit
+     * @param length the length of the part, in bits
+     * @return the new sequence
+     * @throws IndexOutOfBoundsException if the part exceeds this sequence
      */
     public BitSequence subSequence(int start, int length) {
-        if (start < 0 || length < 0 || start + length > this.length)
-            throw new IndexOutOfBoundsException("Sequence index out of bounds");
-
-        BitSequence sequence = new BitSequence(length);
-
-        for (int i = 0; i < length; i++)
-            sequence.set(i, get(start + i));
-
-        return sequence;
+        Objects.checkFromIndexSize(start, length, this.length);
+        return new BitSequence(bitSet.get(start, start + length), length);
     }
 
     /**
-     * Returns a bit sequence ANDed with an other bit sequence.
+     * Returns the bitwise AND of two sequences.
      *
      * @param other the second sequence
-     * @return the result, truncated to the length of the shorter input sequence
+     * @return the new sequence, as long as the shorter of the two
      */
     public BitSequence and(BitSequence other) {
-        int resultLength = Math.min(this.length, other.length);
-        BitSequence result = new BitSequence(resultLength);
-
-        for (int i = 0; i < resultLength; i++) {
-            if (this.get(i) && other.get(i))
-                result.set(i, true);
-        }
-
+        BitSequence result = subSequence(0, Math.min(length, other.length));
+        result.bitSet.and(other.bitSet);
         return result;
     }
 
-    /**
-     * Checks whether the other bit sequence has exactly the same content and
-     * length as this sequence.
-     *
-     * @param object the sequence to compare
-     * @return true if the sequences are same, false otherwise
-     */
     @Override
     public boolean equals(Object object) {
-        if (!(object instanceof BitSequence))
+        if (!(object instanceof BitSequence)) {
             return false;
-
-        BitSequence bits = (BitSequence) object;
-
-        return (bits.length == this.length) && bits.bitSet.equals(this.bitSet);
+        }
+        BitSequence other = (BitSequence) object;
+        return length == other.length && bitSet.equals(other.bitSet);
     }
 
-    /**
-     * Returns the hash code of this sequence.
-     * <p>
-     * The algorithm was automatically generated by NetBeans IDE.
-     *
-     * @return the computed hash code
-     */
     @Override
     public int hashCode() {
-        int hash = 3;
-
-        hash = 29 * hash + this.length;
-        hash = 29 * hash + (this.bitSet != null ? this.bitSet.hashCode() : 0);
-
-        return hash;
+        return Objects.hash(length, bitSet);
     }
 
     /**
-     * Returns a string representation of the object.
+     * Returns the bits as a binary number, including leading zeroes.
      *
-     * @return the string
+     * @return the binary digits
      */
     @Override
     public String toString() {
         StringBuilder result = new StringBuilder();
-
-        for (int i = 0; i < length; i++)
-            result.append(get(i) ? '1' : '0');
-
+        for (int i = 0; i < length; i++) {
+            result.append(bitSet.get(i) ? '1' : '0');
+        }
         return result.toString();
     }
 
     /**
-     * Returns the hexadecimal representation of this sequence.
-     * <p>
-     * Before computation, the sequence is zero-padded to whole nibbles from
-     * the beginning.
+     * Returns the bits as a hexadecimal number, zero-padded from the left to whole digits.
      *
-     * @return the hexadecimal string, in lowercase
+     * @return the lowercase hexadecimal digits; empty if this sequence is empty
      */
     public String toHexadecimal() {
-        if (length == 0)
+        if (length == 0) {
             return "";
-
-        int padBitCount = NIBBLE_LENGTH - (length % NIBBLE_LENGTH);
-
-        if (padBitCount == NIBBLE_LENGTH)
-            padBitCount = 0;
-
-        BitSequence padded = new BitSequence(padBitCount);
-        padded.append(this);
-
-        BitSequence[] nibbles = padded.split(NIBBLE_LENGTH);
-        StringBuilder result = new StringBuilder();
-
-        for (BitSequence nibble : nibbles) {
-            int digit = 0;
-            int factor = 8;
-
-            for (int i = 0; i < NIBBLE_LENGTH; i++) {
-                if (nibble.get(i))
-                    digit += factor;
-
-                factor /= 2;
-            }
-
-            result.append(Integer.toHexString(digit));
         }
-
-        return result.toString();
+        String number = new BigInteger(toString(), 2).toString(16);
+        int digits = (length + BITS_PER_HEX_DIGIT - 1) / BITS_PER_HEX_DIGIT;
+        return "0".repeat(digits - number.length()) + number;
     }
 }

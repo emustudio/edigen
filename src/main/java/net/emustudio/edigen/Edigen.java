@@ -5,7 +5,6 @@ package net.emustudio.edigen;
 import net.emustudio.edigen.nodes.Specification;
 import net.emustudio.edigen.parser.ParseException;
 import net.emustudio.edigen.parser.Parser;
-import net.emustudio.edigen.parser.TokenMgrError;
 
 import java.io.*;
 import java.nio.file.Files;
@@ -93,7 +92,7 @@ public class Edigen {
             specification = new Parser(input).parse();
         } catch (IOException ex) {
             throw new IOException("Cannot read specification " + source + ": " + ex.getMessage(), ex);
-        } catch (ParseException | TokenMgrError ex) {
+        } catch (ParseException ex) {
             ParseException contextual = new ParseException(
                     "Cannot parse specification " + source + ": " + ex.getMessage());
             contextual.initCause(ex);
@@ -147,8 +146,7 @@ public class Edigen {
         int dot = name.lastIndexOf('.');
         String packageName = dot == -1 ? "edigen.cpu" : name.substring(0, dot);
         String className = name.substring(dot + 1);
-        Path output = (options.outputDirectory == null ? Path.of(className + ".java")
-                : Path.of(options.outputDirectory, className + ".java")).toAbsolutePath();
+        Path output = Path.of(options.outputDirectory, className + ".java").toAbsolutePath();
         String templateDescription = options.template == null
                 ? "bundled template " + DEFAULT_TEMPLATE
                 : "custom template " + Path.of(options.template).toAbsolutePath();
@@ -199,7 +197,7 @@ public class Edigen {
         private String decoderName;
         private boolean debug;
         private boolean ignoreUnusedRules;
-        private String outputDirectory;
+        private String outputDirectory = "";
         private String template;
 
         private Options(String[] args) throws UsageException {
