@@ -262,19 +262,20 @@ may apply to the same set of rules.
 
 === Format specifiers
 
-The following specifiers are available in format strings (as implemented by emuLib's
-`StringUtils.format`):
+The following specifiers are available in format strings. Values are formatted by emuLib's
+`Numbers.formatOperand`:
 
 [cols="1,3",options="header"]
 |===
 | Specifier | Meaning
 
-| `%c` | One character, in the platform's default charset.
-| `%d` | Signed integer, decimal.
-| `%f` | A 4-byte (or 8-byte) floating-point number.
-| `%s` | A string – typically a string constant returned from a variant.
-| `%x` | Unsigned integer, hexadecimal, lowercase.
-| `%X` | Unsigned integer, hexadecimal, uppercase.
+| `%c` | The first byte, as an ISO-8859-1 character.
+| `%d` | Signed 32-bit integer, decimal. A shorter value is therefore printed as unsigned.
+| `%f` | A 32-bit floating-point number in little endian; `NaN` for any other length.
+| `%s` | A string – typically a string constant returned from a variant. Bits are printed as
+         ISO-8859-1 characters without NUL characters.
+| `%x` | Unsigned integer, hexadecimal, lowercase, without prefix and padding.
+| `%X` | Unsigned integer, hexadecimal, uppercase, without prefix and padding.
 | `%%` | A literal percent sign.
 |===
 
