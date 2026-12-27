@@ -13,7 +13,6 @@ import java.io.*;
 import java.lang.reflect.Constructor;
 import java.net.URL;
 import java.net.URLClassLoader;
-import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Supplier;
@@ -74,7 +73,7 @@ public class EdigenTestCompiler {
         Path packageDir = tmpDir.resolve("test").resolve("generated");
         Files.createDirectories(packageDir);
         Path specFile = tmpDir.resolve("spec.eds");
-        Files.writeString(specFile, spec, Charset.defaultCharset());
+        Files.writeString(specFile, spec);
 
         new Edigen(new GenerationLog() {
             @Override
@@ -103,12 +102,13 @@ public class EdigenTestCompiler {
         String classpath = System.getProperty("edigen.test.classpath",
                 System.getProperty("java.class.path"));
         int rc = compiler.run(null, null, null,
+                "-encoding", "UTF-8",
                 "-classpath", classpath,
                 "-d", tmpDir.toString(),
                 decoderSrc.toString());
         if (rc != 0) {
             // Read sources for debugging
-            String decoderSource = new String(Files.readAllBytes(decoderSrc));
+            String decoderSource = Files.readString(decoderSrc);
             throw new RuntimeException(
                     "Compilation failed (rc=" + rc + ").\nDecoder source:\n" + decoderSource);
         }

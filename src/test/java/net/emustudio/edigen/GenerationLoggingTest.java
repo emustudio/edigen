@@ -286,6 +286,19 @@ public class GenerationLoggingTest {
         assertFalse(failure.stderr.contains("Generation completed"));
     }
 
+    @Test
+    public void generatedDecoderDoesNotDependOnPlatformCharsetAndLocale() throws Exception {
+        Fixture fixture = fixture("root instruction;\n"
+                + "instruction = \"p\u00e9\": 0x00;\n"
+                + "%%\n\"%s\" = instruction;\n");
+
+        CliResult result = cli(List.of("-Dfile.encoding=US-ASCII", "-Duser.language=tr"), fixture.arguments());
+
+        assertEquals(result.stderr, 0, result.exit);
+        String decoder = Files.readString(fixture.output.resolve("Decoder.java"));
+        assertTrue(decoder, decoder.contains("addInstruction(INSTRUCTION, \"p\u00e9\");"));
+    }
+
     private Fixture fixture(String specification) throws IOException {
         Path root = temporary.newFolder().toPath().toAbsolutePath();
         Path source = root.resolve("cpu.eds");
@@ -294,8 +307,14 @@ public class GenerationLoggingTest {
     }
 
     private CliResult cli(String... arguments) throws Exception {
-        List<String> command = new ArrayList<>(List.of(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+        return cli(List.of(), arguments);
+    }
+
+    private CliResult cli(List<String> jvmOptions, String... arguments) throws Exception {
+        List<String> command = new ArrayList<>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        command.addAll(jvmOptions);
+        command.addAll(List.of("-cp",
                 System.getProperty("edigen.test.classpath", System.getProperty("java.class.path")),
                 Edigen.class.getName()));
         command.addAll(Arrays.asList(arguments));
