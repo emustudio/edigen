@@ -23,13 +23,13 @@ actor "CPU / Emulator\nDeveloper" as dev #08427B
 rectangle "**Edigen**\n<<Software System>>\n\nGenerates Java source of an\ninstruction decoder and a\ndisassembler from a .eds file" as edigen #1168BD
 
 rectangle "**Build Integration**\n<<External System>>\n\nedigen-gradle-plugin /\nedigen-maven-plugin" as build #999999
-rectangle "**emuStudio / emuLib**\n<<External System>>\n\nPlugin API (Decoder,\nDisassembler) and runtime" as emulib #999999
-rectangle "**Generated Java Sources**\n<<Artifact>>\n\nDecoder.java,\nDisassembler.java" as gen #63BEF2
+rectangle "**emuStudio / emuLib**\n<<External System>>\n\nPlugin API (Decoder,\nNumbers) and runtime" as emulib #999999
+rectangle "**Generated Java Sources**\n<<Artifact>>\n\nDecoder.java" as gen #63BEF2
 
 dev --> edigen : writes .eds spec,\nconfigures generation
 build --> edigen : invokes generator\nduring the build
 edigen --> gen : emits
-gen ..> emulib : implements Decoder /\nDisassembler interfaces
+gen ..> emulib : implements Decoder,\ncalls Numbers
 dev --> emulib : builds the CPU plugin\nusing generated code
 build --> gen : compiles into\nthe plugin
 
@@ -56,12 +56,11 @@ build --> gen : compiles into\nthe plugin
   Edigen with the right arguments.
 
 | emuStudio / emuLib | External System
-| Provides the `Decoder` and `Disassembler` interfaces the generated code
-  implements, and the runtime that executes the resulting CPU plugin.
+| Provides the `Decoder` interface the generated code implements, `DecodedInstruction`
+  it returns and `Numbers` it formats operands with. Runs the resulting CPU plugin.
 
 | Generated Java Sources | Artifact
-| The `Decoder.java` and `Disassembler.java` files produced by Edigen and compiled
-  into the developer's CPU plugin.
+| The decoder produced by Edigen and compiled into the developer's CPU plugin.
 |===
 
 NOTE: Edigen can also be launched directly from the command line

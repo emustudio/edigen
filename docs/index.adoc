@@ -17,12 +17,19 @@ TIP: For the syntax and semantics of the `.eds` input language itself, see the
 Edigen is a source-to-source compiler for a small domain-specific language (DSL).
 Its input is an `.eds` file describing instruction formats, operation codes and
 mnemonics; its output is one instruction *decoder* implementing
-`net.emustudio.emulib.plugin.cpu.Decoder`. Each result exposes immutable instruction
-facts and presentation through `DecodedInstruction`.
+`net.emustudio.emulib.plugin.cpu.Decoder`. `decode(address)` returns emuLib's
+`DecodedInstruction` with the address, the length, the text and the opcode bytes of
+the instruction.
+
+The decoder reads memory with `peek`, so decoding for the debugger has no side effects.
+It formats operands with emuLib's `Numbers`, so numbers look the same as in emuStudio.
+It caches results by address: while the bytes of an instruction do not change, decoding
+it again returns the same object without formatting its text again.
 
 The generated classes are compatible with the
 https://github.com/emustudio/emuStudio[emuStudio] platform and rely on interfaces
-from https://github.com/emustudio/emuLib[emuLib].
+from https://github.com/emustudio/emuLib[emuLib] 13. Edigen itself does not depend on
+emuLib.
 
 The core architectural idea is a *pipeline*: Edigen never emits code directly from
 the parser. It first builds a generic abstract syntax tree (AST), then rewrites

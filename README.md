@@ -4,7 +4,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
 Edigen generates one Java instruction decoder from a text specification. Each decoded
-instruction captures its address, length, mnemonic, encoding, and immutable presentation.
+instruction is an emuLib `DecodedInstruction` with its address, length, text, and opcode bytes.
 
 Writing disassemblers and emulator instruction decoders by hand is tedious and error-prone. The code is often
 unreadable and unmaintainable. *Edigen* takes a file containing the description of instruction formats, operation

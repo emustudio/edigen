@@ -1,15 +1,14 @@
 %auto_gen_warning%
 package %decoder_package%;
 
+import net.emustudio.emulib.number.Bits;
+import net.emustudio.emulib.number.Numbers;
 import net.emustudio.emulib.plugin.cpu.DecodedInstruction;
 import net.emustudio.emulib.plugin.cpu.Decoder;
 import net.emustudio.emulib.plugin.cpu.InvalidInstructionException;
 import net.emustudio.emulib.plugin.memory.MemoryContext;
-import net.emustudio.emulib.Bits;
 
 import java.util.*;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.function.UnaryOperator;
 
 /**
@@ -46,10 +45,10 @@ public class %decoder_class% implements Decoder {
     private int keyCount;
 
     private static final class Cached {
-        final byte[] image;
+        final byte[] opcode;
         final DecodedInstruction instruction;
-        Cached(byte[] image, DecodedInstruction instruction) {
-            this.image = image;
+        Cached(byte[] opcode, DecodedInstruction instruction) {
+            this.opcode = opcode;
             this.instruction = instruction;
         }
     }
@@ -75,12 +74,12 @@ public class %decoder_class% implements Decoder {
      */
     public %decoder_class%(MemoryContext<? extends Number> memory) {
         this.memory = Objects.requireNonNull(memory);
-        if (memory.getCellTypeClass() != Byte.class)
+        if (memory.getCellType() != Byte.class)
             throw new IllegalArgumentException("Generated decoder requires byte memory");
     }
 
     /**
-     * Decodes an instruction.
+     * Decodes an instruction. Memory is read with {@link MemoryContext#peek(int)}, so decoding has no side effects.
      * Results are cached by memory position. On cache hit the raw
      * instruction bytes are re-read and compared with the stored
      * ones so that self-modifying code is detected automatically
@@ -88,60 +87,42 @@ public class %decoder_class% implements Decoder {
      * @param memoryPosition the address of the start of the instruction
      * @return the decoded instruction object
      * @throws InvalidInstructionException when decoding is not successful
+     * @throws IndexOutOfBoundsException if the memory ends before the end of the instruction
      */
     @Override
     public synchronized DecodedInstruction decode(int memoryPosition) throws InvalidInstructionException {
-        if (memoryPosition < 0 || memoryPosition >= memory.getSize())
-            throw new IndexOutOfBoundsException("Instruction address outside memory");
         this.memoryPosition = memoryPosition;
         this.loadedInstructionBytes = 0;
 
         Cached entry = cache.get(memoryPosition);
         if (entry != null) {
-            byte[] cachedBytes = entry.image;
-            Number[] currentBytes = readMemory(memoryPosition, cachedBytes.length);
-            if (matchesCachedBytes(cachedBytes, currentBytes)) {
+            byte[] cachedBytes = entry.opcode;
+            loadInstructionBytes(cachedBytes.length);
+            if (Arrays.equals(cachedBytes, 0, cachedBytes.length, instructionBytes, 0, cachedBytes.length)) {
                 return entry.instruction;
             }
-            copyBytes(currentBytes, 0);
-            loadedInstructionBytes = currentBytes.length;
         }
 
         reset();
         %root_rule%;
 
-        int imageLength = Math.max(1, (bitsRead + 7) >>> 3);
-        byte[] image = Arrays.copyOf(instructionBytes, imageLength);
+        int length = Math.max(1, (bitsRead + 7) >>> 3);
+        byte[] opcode = Arrays.copyOf(instructionBytes, length);
 
         Bits[] bits = new Bits[keyStates.length];
         for (int key = 0; key < keyStates.length; key++) {
             if ((keyStates[key] & HAS_BITS) != 0) bits[key] = new Bits(bitValues[key], bitLengths[key]);
         }
-        DecodedInstruction instruction = DecodedInstruction.of(memoryPosition, imageLength,
-                Rendering.mnemonic(keyCount, strings, bits), Rendering.formatImage(image));
+        DecodedInstruction instruction = new DecodedInstruction(memoryPosition, length,
+                Rendering.mnemonic(keyCount, strings, bits), opcode);
 
-        cache.put(memoryPosition, new Cached(image, instruction));
+        cache.put(memoryPosition, new Cached(opcode, instruction));
         return instruction;
     }
 
-    private Number[] readMemory(int address, int count) {
-        if (count < 0 || count > memory.getSize())
-            throw new IndexOutOfBoundsException("Instruction exceeds address space");
-        Number[] cells = memory.read(address, count);
-        if (cells.length != count) throw new IndexOutOfBoundsException("Incomplete instruction input");
-        return cells;
-    }
-
-    private boolean matchesCachedBytes(byte[] cachedBytes, Number[] currentBytes) {
-        if (currentBytes.length != cachedBytes.length) {
-            return false;
-        }
-        for (int i = 0; i < cachedBytes.length; i++) {
-            if (cachedBytes[i] != currentBytes[i].byteValue()) {
-                return false;
-            }
-        }
-        return true;
+    private InvalidInstructionException invalidInstruction() {
+        byte[] opcode = Arrays.copyOf(instructionBytes, Math.max(1, (bitsRead + 7) >>> 3));
+        return new InvalidInstructionException("Unknown instruction " + Numbers.formatHexDigits(opcode));
     }
 
     private void ensureInstructionCapacity(int requiredBytes) {
@@ -156,23 +137,12 @@ public class %decoder_class% implements Decoder {
         instructionBytes = Arrays.copyOf(instructionBytes, newLength);
     }
 
-    private void copyBytes(Number[] bytes, int destinationOffset) {
-        ensureInstructionCapacity(destinationOffset + bytes.length);
-        for (int i = 0; i < bytes.length; i++) {
-            instructionBytes[destinationOffset + i] = bytes[i].byteValue();
+    private void loadInstructionBytes(int count) {
+        ensureInstructionCapacity(count);
+        for (int i = loadedInstructionBytes; i < count; i++) {
+            instructionBytes[i] = memory.peek(memoryPosition + i).byteValue();
         }
-    }
-
-    private void ensureInstructionBytesLength(int bitLength) {
-        int requiredBytes = Math.max(1, (bitLength + 7) >>> 3);
-        if (loadedInstructionBytes < requiredBytes) {
-            Number[] missingBytes = readMemory(
-                    Math.addExact(memoryPosition, loadedInstructionBytes),
-                    requiredBytes - loadedInstructionBytes
-            );
-            copyBytes(missingBytes, loadedInstructionBytes);
-            loadedInstructionBytes = requiredBytes;
-        }
+        loadedInstructionBytes = Math.max(loadedInstructionBytes, count);
     }
 
     /**
@@ -192,7 +162,7 @@ public class %decoder_class% implements Decoder {
         if (bitsRead < end) {
             bitsRead = end;
         }
-        ensureInstructionBytesLength(end);
+        loadInstructionBytes((end + 7) >>> 3);
 
         int startByte = start >>> 3;
         int endByte = (end + 7) >>> 3;
@@ -271,8 +241,6 @@ public class %decoder_class% implements Decoder {
     %decoder_methods%
 
     private static final class Rendering {
-        private static final char[] HEX_DIGITS = "0123456789ABCDEF".toCharArray();
-
         /**
         * An instruction mnemonic format string with associated parameters. It applies to decoded rule codes
         * which contain all its required parameters and no rule code it does not mention.
@@ -412,7 +380,7 @@ public class %decoder_class% implements Decoder {
                 String replaced;
                 if (value != null) {
                     value = parameter.getBitOperations().apply(value);
-                    replaced = formatValue(mnemonic.charAt(position + 1), value);
+                    replaced = Numbers.formatOperand(mnemonic.charAt(position + 1), value);
                 } else if (string != null) {
                     replaced = string;
                 } else {
@@ -423,68 +391,6 @@ public class %decoder_class% implements Decoder {
             }
 
             return mnemonic.toString();
-        }
-
-        static String formatImage(byte[] image) {
-            if (image.length == 0) {
-                return "";
-            }
-
-            char[] formatted = new char[(image.length * 3) - 1];
-            int out = 0;
-
-            for (int i = 0; i < image.length; i++) {
-                int value = image[i] & 0xFF;
-                formatted[out++] = HEX_DIGITS[value >>> 4];
-                formatted[out++] = HEX_DIGITS[value & 0x0F];
-                if (i + 1 < image.length) {
-                    formatted[out++] = ' ';
-                }
-            }
-
-            return new String(formatted);
-        }
-
-        /**
-         * Transforms bits into a string using the mnemonic formatting character.
-         * <p>
-         * Note: {@link Bits} carries at most 32 bits of numeric data. When formatting a 64-bit float
-         * ('f' with length 64), only the low 32 bits are available.
-         *
-         * @param format the formatting character ('s' for a string, etc.)
-         * @param bits   the bits to format
-         * @return the resulting string
-         */
-        private static String formatValue(char format, Bits bits) {
-            switch (format) {
-                case 'c':
-                    String string = new String(bits.toBytes());
-                    return (!string.isEmpty()) ? string.substring(0, 1) : "?";
-                case 'd':
-                    return Integer.toString(bits.number);
-                case 'f':
-                    switch (bits.length) {
-                        case 32:
-                            return Float.toString(ByteBuffer.wrap(bits.toBytes()).order(ByteOrder.LITTLE_ENDIAN).getFloat());
-                        case 64:
-                            ByteBuffer buffer = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
-                            buffer.put(bits.toBytes());
-                            buffer.position(0);
-                            return Double.toString(buffer.getDouble());
-                        default:
-                            return "NaN";
-                    }
-                case 's':
-                    return new String(bits.toBytes()).replace("\0", "");
-                case 'x':
-                    return Integer.toHexString(bits.number);
-                case 'X':
-                    return Integer.toHexString(bits.number).toUpperCase(Locale.ROOT);
-                case '%':
-                    return "%";
-                default:
-                    return Character.toString(format);
-            }
         }
     }
 }

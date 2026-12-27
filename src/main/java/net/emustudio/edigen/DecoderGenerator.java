@@ -153,7 +153,7 @@ final class DecoderGenerator {
         children(mask);
         if (!isZero && !isDefaultCase) {
             line("default:");
-            line(ruleToTry == null ? "throw new InvalidInstructionException();"
+            line(ruleToTry == null ? "throw invalidInstruction();"
                     : invocation(ruleToTry, "0", ruleToTry.getRootRuleName()) + ";");
         }
         if (!isZero) {

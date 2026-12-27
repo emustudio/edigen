@@ -21,7 +21,7 @@ import static org.junit.Assert.*;
  * <p>
  * Caching contract (from the template):
  * <ul>
- *   <li>Memory is always read on every {@code decode()} call.</li>
+ *   <li>Memory is always peeked on every {@code decode()} call.</li>
  *   <li>On cache hit (same address, same bytes) the <em>same</em>
  *       {@link DecodedInstruction} object is returned.</li>
  *   <li>If the bytes at a cached address change (self-modifying code)
@@ -261,7 +261,7 @@ public class DecoderCacheTest {
     }
 
     @Test
-    public void testMemoryReadAlwaysHappens() throws Exception {
+    public void testMemoryPeekAlwaysHappens() throws Exception {
         memory.writeBytes(0x100, new byte[]{0x00});
 
         decoder.decode(0x100);
@@ -269,7 +269,7 @@ public class DecoderCacheTest {
         decoder.decode(0x100);
 
         assertEquals(
-                "Memory is read on every decode() call (for verification)",
-                3, memory.readCount);
+                "Memory is peeked on every decode() call (for verification)",
+                3, memory.peekCount);
     }
 }

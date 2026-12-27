@@ -9,6 +9,7 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import static net.emustudio.emulib.number.Numbers.formatHexDigits;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 
@@ -45,55 +46,55 @@ public class CapturedInstructionTest {
     @Test
     public void capturedAccessorsDoNotReadMemoryAgain() throws Exception {
         DecodedInstruction instruction = decoder.decode(0);
-        int reads = memory.readCount;
+        int reads = memory.peekCount;
 
-        assertEquals("nop", instruction.mnemonic());
-        assertEquals("00", instruction.encoding());
-        assertEquals(1, instruction.length());
+        assertEquals("nop", instruction.getText());
+        assertEquals("00", formatHexDigits(instruction.getOpcode()));
+        assertEquals(1, instruction.getLength());
 
-        assertEquals(reads, memory.readCount);
+        assertEquals(reads, memory.peekCount);
         assertSame(instruction, decoder.decode(0));
     }
 
     @Test
     public void sameAddressOpcodeChangeUpdatesMnemonicAndBytes() throws Exception {
-        assertEquals("nop", decoder.decode(0).mnemonic());
+        assertEquals("nop", decoder.decode(0).getText());
         memory.writeBytes(0, new byte[]{(byte) 0xFF});
         DecodedInstruction changed = decoder.decode(0);
-        assertEquals("halt", changed.mnemonic());
-        assertEquals("FF", changed.encoding());
+        assertEquals("halt", changed.getText());
+        assertEquals("FF", formatHexDigits(changed.getOpcode()));
     }
 
     @Test
     public void sameAddressOperandChangeUpdatesMnemonicAndBytes() throws Exception {
         memory.writeBytes(0, new byte[]{1, 7});
-        assertEquals("load 7", decoder.decode(0).mnemonic());
+        assertEquals("load 7", decoder.decode(0).getText());
         memory.writeBytes(1, new byte[]{9});
         DecodedInstruction changed = decoder.decode(0);
-        assertEquals("load 9", changed.mnemonic());
-        assertEquals("01 09", changed.encoding());
+        assertEquals("load 9", changed.getText());
+        assertEquals("01 09", formatHexDigits(changed.getOpcode()));
     }
 
     @Test
     public void decodingAfterLengthChangeCapturesConsistentExtentAndText() throws Exception {
-        assertEquals("nop", decoder.decode(0).mnemonic());
+        assertEquals("nop", decoder.decode(0).getText());
         memory.writeBytes(0, new byte[]{1, 7});
         DecodedInstruction longer = decoder.decode(0);
-        assertEquals(2, longer.length());
-        assertEquals("load 7", longer.mnemonic());
+        assertEquals(2, longer.getLength());
+        assertEquals("load 7", longer.getText());
         memory.writeBytes(0, new byte[]{0});
         DecodedInstruction shorter = decoder.decode(0);
-        assertEquals(1, shorter.length());
-        assertEquals("nop", shorter.mnemonic());
+        assertEquals(1, shorter.getLength());
+        assertEquals("nop", shorter.getText());
     }
 
     @Test
     public void capturedInstructionSurvivesMemoryChanges() throws Exception {
         DecodedInstruction before = decoder.decode(0);
         memory.writeBytes(0, new byte[]{1, 3});
-        assertEquals("load 3", decoder.decode(0).mnemonic());
-        assertEquals(1, before.length());
-        assertEquals("nop", before.mnemonic());
-        assertEquals("00", before.encoding());
+        assertEquals("load 3", decoder.decode(0).getText());
+        assertEquals(1, before.getLength());
+        assertEquals("nop", before.getText());
+        assertEquals("00", formatHexDigits(before.getOpcode()));
     }
 }

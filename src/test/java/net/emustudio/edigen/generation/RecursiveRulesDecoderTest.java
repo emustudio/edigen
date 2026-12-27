@@ -9,6 +9,7 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import static net.emustudio.emulib.number.Numbers.formatHexDigits;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 
@@ -54,12 +55,12 @@ public class RecursiveRulesDecoderTest {
         DecodedInstruction onePrefix = decoder.decode(0x200);
         DecodedInstruction twoPrefixes = decoder.decode(0x300);
 
-        assertEquals(1, noPrefix.length());
-        assertEquals(2, onePrefix.length());
-        assertEquals(3, twoPrefixes.length());
-        assertEquals("EF", noPrefix.encoding());
-        assertEquals("FF EF", onePrefix.encoding());
-        assertEquals("FF FF EF", twoPrefixes.encoding());
+        assertEquals(1, noPrefix.getLength());
+        assertEquals(2, onePrefix.getLength());
+        assertEquals(3, twoPrefixes.getLength());
+        assertEquals("EF", formatHexDigits(noPrefix.getOpcode()));
+        assertEquals("FF EF", formatHexDigits(onePrefix.getOpcode()));
+        assertEquals("FF FF EF", formatHexDigits(twoPrefixes.getOpcode()));
     }
 
     @Test
@@ -70,7 +71,7 @@ public class RecursiveRulesDecoderTest {
         DecodedInstruction second = decoder.decode(0x100);
 
         assertSame(first, second);
-        assertEquals(4, memory.readCount);
+        assertEquals(6, memory.peekCount);
     }
 
 }

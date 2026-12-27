@@ -3,6 +3,7 @@
 package net.emustudio.edigen.generation;
 
 import net.emustudio.emulib.plugin.memory.MemoryContext;
+import net.emustudio.emulib.plugin.memory.MemoryListener;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -12,15 +13,16 @@ import java.util.Map;
  * tests.  Each address defaults to {@code 0x00}; callers may
  * {@link #writeBytes(int, byte[])} to set arbitrary content.
  * <p>
- * A {@link #readCount} counter is exposed so tests can verify that
- * the generated decoder reads memory on every {@code decode()} call.
+ * A {@link #peekCount} counter is exposed so tests can verify that
+ * the generated decoder peeks memory on every {@code decode()} call.
+ * Reading fails, because decoding must not have side effects.
  */
 class FakeByteMemory implements MemoryContext<Byte> {
 
     private final Map<Integer, Byte> data = new HashMap<>();
 
-    /** Number of times {@link #read(int, int)} was called. */
-    int readCount = 0;
+    /** Number of times {@link #peek(int)} was called. */
+    int peekCount = 0;
 
     // ---- convenience helpers for tests ----
 
@@ -36,23 +38,13 @@ class FakeByteMemory implements MemoryContext<Byte> {
     // ---- MemoryContext implementation ----
 
     @Override
-    public String getName() {
-        return "Edigen test memory";
-    }
-
-    @Override
     public Byte read(int position) {
-        return data.getOrDefault(position, (byte) 0);
+        throw new AssertionError("The decoder must peek memory");
     }
 
     @Override
     public Byte[] read(int position, int count) {
-        readCount++;
-        Byte[] result = new Byte[count];
-        for (int i = 0; i < count; i++) {
-            result[i] = read(position + i);
-        }
-        return result;
+        throw new AssertionError("The decoder must peek memory");
     }
 
     @Override
@@ -61,25 +53,21 @@ class FakeByteMemory implements MemoryContext<Byte> {
     }
 
     @Override
-    public void write(int position, Byte[] values, int count) {
-        for (int i = 0; i < count; i++) {
+    public void write(int position, Byte[] values) {
+        for (int i = 0; i < values.length; i++) {
             data.put(position + i, values[i]);
         }
     }
 
     @Override
-    public Class<Byte> getCellTypeClass() {
+    public Byte peek(int position) {
+        peekCount++;
+        return data.getOrDefault(position, (byte) 0);
+    }
+
+    @Override
+    public Class<Byte> getCellType() {
         return Byte.class;
-    }
-
-    @Override
-    public void clear() {
-        data.clear();
-    }
-
-    @Override
-    public int getSize() {
-        return Integer.MAX_VALUE;
     }
 
     @Override
@@ -88,14 +76,5 @@ class FakeByteMemory implements MemoryContext<Byte> {
 
     @Override
     public void removeMemoryListener(MemoryListener listener) {
-    }
-
-    @Override
-    public void setMemoryNotificationsEnabled(boolean enabled) {
-    }
-
-    @Override
-    public boolean areMemoryNotificationsEnabled() {
-        return false;
     }
 }

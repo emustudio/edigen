@@ -10,6 +10,7 @@ import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import static net.emustudio.emulib.number.Numbers.formatHexDigits;
 import static org.junit.Assert.*;
 
 public class GeneratedInstructionSemanticsTest {
@@ -59,10 +60,10 @@ public class GeneratedInstructionSemanticsTest {
         memory.writeBytes(0x100, new byte[]{0x01, (byte) 0xAB});
 
         DecodedInstruction instruction = decoder.decode(0x100);
-        assertEquals(0x100, instruction.address());
-        assertEquals(2, instruction.length());
-        assertEquals("01 AB", instruction.encoding());
-        assertEquals("load AB", instruction.mnemonic());
+        assertEquals(0x100, instruction.getAddress());
+        assertEquals(2, instruction.getLength());
+        assertEquals("01 AB", formatHexDigits(instruction.getOpcode()));
+        assertEquals("load AB", instruction.getText());
     }
 
     @Test
@@ -78,9 +79,9 @@ public class GeneratedInstructionSemanticsTest {
 
             DecodedInstruction instruction = mixedDecoder.decode(0x100);
 
-            assertEquals(2, instruction.length());
-            assertEquals("80", instruction.mnemonic());
-            assertEquals("FF 80", instruction.encoding());
+            assertEquals(2, instruction.getLength());
+            assertEquals("80", instruction.getText());
+            assertEquals("FF 80", formatHexDigits(instruction.getOpcode()));
         }
     }
 
@@ -88,7 +89,7 @@ public class GeneratedInstructionSemanticsTest {
     public void testGeneratedRenderingAppliesStrategies() throws Exception {
         memory.writeBytes(0x200, new byte[]{0x02, (byte) 0x81});
 
-        assertEquals("shift 2", decoder.decode(0x200).mnemonic());
+        assertEquals("shift 2", decoder.decode(0x200).getText());
     }
 
     @Test
@@ -101,7 +102,7 @@ public class GeneratedInstructionSemanticsTest {
         try (EdigenTestCompiler.Compiled pair = EdigenTestCompiler.compile(spec)) {
             memory.writeBytes(0x100, new byte[]{0x04, 0x34, (byte) 0x92, 0x41});
 
-            assertEquals("pair 9234 82", pair.newDecoder(memory).decode(0x100).mnemonic());
+            assertEquals("pair 9234 82", pair.newDecoder(memory).decode(0x100).getText());
         }
     }
 
@@ -116,7 +117,7 @@ public class GeneratedInstructionSemanticsTest {
         try (EdigenTestCompiler.Compiled add = EdigenTestCompiler.compile(spec)) {
             memory.writeBytes(0x100, new byte[]{0x0D});
 
-            assertEquals("add 5", add.newDecoder(memory).decode(0x100).mnemonic());
+            assertEquals("add 5", add.newDecoder(memory).decode(0x100).getText());
         }
     }
 
@@ -132,8 +133,8 @@ public class GeneratedInstructionSemanticsTest {
             memory.writeBytes(0x200, new byte[]{0x02, (byte) 0x85});
             Decoder signedDecoder = signed.newDecoder(memory);
 
-            assertEquals("plus 5", signedDecoder.decode(0x100).mnemonic());
-            assertEquals("minus 85", signedDecoder.decode(0x200).mnemonic());
+            assertEquals("plus 5", signedDecoder.decode(0x100).getText());
+            assertEquals("minus 85", signedDecoder.decode(0x200).getText());
         }
     }
 
@@ -154,11 +155,13 @@ public class GeneratedInstructionSemanticsTest {
             memory.writeBytes(0x300, new byte[]{0x27});
             Decoder prefixDecoder = compiled.newDecoder(memory);
 
-            assertEquals("es: nop", prefixDecoder.decode(0x100).mnemonic());
+            assertEquals("es: nop", prefixDecoder.decode(0x100).getText());
             DecodedInstruction mov = prefixDecoder.decode(0x200);
-            assertEquals(4, mov.length());
-            assertEquals("es: mov 12", mov.mnemonic());
-            assertThrows(InvalidInstructionException.class, () -> prefixDecoder.decode(0x300));
+            assertEquals(4, mov.getLength());
+            assertEquals("es: mov 12", mov.getText());
+            InvalidInstructionException e = assertThrows(InvalidInstructionException.class,
+                    () -> prefixDecoder.decode(0x300));
+            assertEquals("Unknown instruction 27 00", e.getMessage());
         }
     }
 
@@ -178,10 +181,10 @@ public class GeneratedInstructionSemanticsTest {
             memory.writeBytes(0x400, new byte[]{(byte) 0xF0, 0x26, (byte) 0x88, 0x12});
             Decoder optionalDecoder = compiled.newDecoder(memory);
 
-            assertEquals("nop", optionalDecoder.decode(0x100).mnemonic());
-            assertEquals("es: nop", optionalDecoder.decode(0x200).mnemonic());
-            assertEquals("mov 12", optionalDecoder.decode(0x300).mnemonic());
-            assertEquals("es: mov 12", optionalDecoder.decode(0x400).mnemonic());
+            assertEquals("nop", optionalDecoder.decode(0x100).getText());
+            assertEquals("es: nop", optionalDecoder.decode(0x200).getText());
+            assertEquals("mov 12", optionalDecoder.decode(0x300).getText());
+            assertEquals("es: mov 12", optionalDecoder.decode(0x400).getText());
         }
     }
 
@@ -201,8 +204,8 @@ public class GeneratedInstructionSemanticsTest {
             memory.writeBytes(0x200, new byte[]{0x26, (byte) 0x88, 0x01});
             Decoder optionalDecoder = compiled.newDecoder(memory);
 
-            assertEquals("nop", optionalDecoder.decode(0x100).mnemonic());
-            assertEquals("es: mov CL", optionalDecoder.decode(0x200).mnemonic());
+            assertEquals("nop", optionalDecoder.decode(0x100).getText());
+            assertEquals("es: mov CL", optionalDecoder.decode(0x200).getText());
         }
     }
 
@@ -220,8 +223,8 @@ public class GeneratedInstructionSemanticsTest {
             memory.writeBytes(0x200, new byte[]{(byte) 0xF0, (byte) 0x90});
             Decoder prefixDecoder = compiled.newDecoder(memory);
 
-            assertEquals("es: nop", prefixDecoder.decode(0x100).mnemonic());
-            assertEquals("lock nop", prefixDecoder.decode(0x200).mnemonic());
+            assertEquals("es: nop", prefixDecoder.decode(0x100).getText());
+            assertEquals("lock nop", prefixDecoder.decode(0x200).getText());
         }
     }
 
@@ -244,8 +247,8 @@ public class GeneratedInstructionSemanticsTest {
             memory.writeBytes(0x200, new byte[]{0x02});
             Decoder optionalDecoder = compiled.newDecoder(memory);
 
-            assertEquals("x o", optionalDecoder.decode(0x100).mnemonic());
-            assertEquals("y", optionalDecoder.decode(0x200).mnemonic());
+            assertEquals("x o", optionalDecoder.decode(0x100).getText());
+            assertEquals("y", optionalDecoder.decode(0x200).getText());
         }
     }
 
@@ -255,9 +258,9 @@ public class GeneratedInstructionSemanticsTest {
         memory.writeBytes(0x300, image);
 
         DecodedInstruction instruction = decoder.decode(0x300);
-        assertEquals(5, instruction.length());
-        assertEquals("F1 23 45 67 80", instruction.encoding());
-        assertEquals("op 12345678", instruction.mnemonic());
+        assertEquals(5, instruction.getLength());
+        assertEquals("F1 23 45 67 80", formatHexDigits(instruction.getOpcode()));
+        assertEquals("op 12345678", instruction.getText());
     }
 
     @Test
@@ -265,10 +268,10 @@ public class GeneratedInstructionSemanticsTest {
         memory.writeBytes(0x220, new byte[]{0x03, 0x00, (byte) 0xFF});
 
         DecodedInstruction instruction = decoder.decode(0x220);
-        assertEquals("03 00 FF", instruction.encoding());
-        assertEquals("wide FF00", instruction.mnemonic());
-        assertEquals("wide FF00", decoder.decode(0x220).mnemonic());
-        assertEquals("wide FF00", decoder.decode(0x220).mnemonic());
-        assertEquals("03 00 FF", instruction.encoding());
+        assertEquals("03 00 FF", formatHexDigits(instruction.getOpcode()));
+        assertEquals("wide FF00", instruction.getText());
+        assertEquals("wide FF00", decoder.decode(0x220).getText());
+        assertEquals("wide FF00", decoder.decode(0x220).getText());
+        assertEquals("03 00 FF", formatHexDigits(instruction.getOpcode()));
     }
 }
